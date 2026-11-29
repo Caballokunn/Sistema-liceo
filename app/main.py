@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.database import pool
-from app.routers import auth, caso, consulta, departamento, rol, usuario
+from app.routers import auth, caso, consulta, departamento, reporte, rol, usuario
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -15,4 +15,5 @@ app.include_router(usuario.router)
 app.include_router(rol.router)
 app.include_router(departamento.router)
 app.include_router(caso.router)
+app.include_router(reporte.router)
 app.include_router(consulta.router)

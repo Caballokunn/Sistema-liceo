@@ -45,4 +45,4 @@ Enviar el token en las rutas protegidas:
 Authorization: Bearer <access_token>
 ```
 
-Las rutas de usuario y consultas requieren autenticación. La ruta `/consulta/health` permanece pública.
+Las rutas de gestión (usuarios, roles, casos y departamentos) son públicas para poder probar el backend directamente. Las rutas de consultas aceptan el token de forma opcional: si se envía, la consulta queda asociada a ese usuario y solo él puede continuarla o ver sus logs; sin token, la consulta es anónima. La ruta `/consultas/health` permanece pública.

@@ -14,7 +14,7 @@ from app.services.consulta import (
 )
 from app.schemas.consulta import ConsultaLogOut, ConsultaOut, MensajeIn, MensajeOut
 
-router = APIRouter(prefix="/consulta", tags=["consulta"])
+router = APIRouter(prefix="/consultas", tags=["consulta"])
 
 
 def _usuario_id(usuario: dict | None):
