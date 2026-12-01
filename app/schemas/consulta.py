@@ -25,6 +25,7 @@ class MensajeOut(BaseModel):
     gravedad: str  # no_aplica | leve | grave | gravisima | indeterminada
     aviso: str | None  # texto fijo de "qué hacer ahora" (None si no corresponde)
     fuentes: list[Fuente]
+    reporte_id: int | None = None  # reporte interno generado por el chat, si corresponde
 
 class ConsultaOut(BaseModel): 
     user_id: UUID | None = None

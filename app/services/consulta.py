@@ -2,6 +2,7 @@ from uuid import UUID
 
 import app.database as db
 import app.services.llm as llm
+import app.services.reporte as reporte_svc
 import app.services.seguridad as seguridad
 from app.services.embeddings import embed_query
 from app.schemas.consulta import MensajeOut, Fuente
@@ -151,6 +152,40 @@ def guardarLog(consulta_id: UUID, mensaje: str, respuesta: str, conn) -> None:
     )
 
 
+def _registrarReporte(
+    resultado: MensajeOut,
+    consulta_id: UUID,
+    usuario_id: UUID | None,
+    mensaje: str,
+    perfil: str,
+    conn,
+) -> None:
+    """Genera el reporte interno cuando la gravedad estimada lo requiere.
+
+    El chat sigue funcionando aunque el reporte no se pueda guardar.
+    """
+    reporte, creado = reporte_svc.registrarReporteDesdeConsulta(
+        consulta_id=consulta_id,
+        emisor_id=usuario_id,
+        gravedad_chat=resultado.gravedad,
+        mensaje=mensaje,
+        respuesta=resultado.respuesta,
+        perfil=perfil,
+        temas=seguridad.detectar(mensaje).temas,
+        conn=conn,
+    )
+    if not reporte:
+        return
+
+    resultado.reporte_id = reporte["id"]
+    accion = "generó" if creado else "actualizó"
+    nota = (
+        f"Se {accion} el reporte interno N.º {reporte['id']} para que el encargado "
+        "de convivencia escolar lo evalúe."
+    )
+    resultado.aviso = f"{resultado.aviso} {nota}".strip() if resultado.aviso else nota
+
+
 def crearConsultaConMensaje(
     usuario_id: UUID | None,
     mensaje: str,
@@ -180,6 +215,7 @@ def crearConsultaConMensaje(
         raise
 
     resultado.consulta_id = consulta["id"]
+    _registrarReporte(resultado, consulta["id"], usuario_id, mensaje, perfil, conn)
     return resultado
 
 
@@ -205,6 +241,7 @@ def continuarConsulta(
         raise
 
     resultado.consulta_id = consulta_id
+    _registrarReporte(resultado, consulta_id, usuario_id, mensaje, perfil, conn)
     return resultado
 
 

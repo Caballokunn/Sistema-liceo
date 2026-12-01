@@ -13,6 +13,7 @@ class CrearReporteIn(BaseModel):
     emisor: Optional[UUID] = None
     gravedad: GravedadReporte
     descripcion: str
+    consulta_id: Optional[UUID] = None
 
 
 class ActualizarReporteIn(BaseModel):
@@ -23,11 +24,29 @@ class ActualizarReporteIn(BaseModel):
     estado: Optional[EstadoReporte] = None
 
 
+class EvaluarReporteIn(BaseModel):
+    """Evaluación que realiza el encargado sobre un reporte generado por el chat."""
+
+    estado: EstadoReporte = "Evaluado"
+    gravedad: Optional[GravedadReporte] = Field(
+        default=None,
+        description="Permite al encargado confirmar o corregir la gravedad estimada.",
+    )
+
+
 class ObtenerReporteOut(BaseModel):
     id: int
     tipo: TipoReporte
     emisor: Optional[UUID] = None
-    gravedad: GravedadReporte
-    descripcion: str
+    gravedad: Optional[GravedadReporte] = None
+    descripcion: Optional[str] = None
     estado: EstadoReporte
+    consulta_id: Optional[UUID] = None
+    fecha_evaluacion: Optional[datetime] = None
     fecha_creacion: datetime
+
+
+class ReportePorGravedadOut(BaseModel):
+    gravedad: GravedadReporte
+    total: int
+    reportes: list[ObtenerReporteOut]

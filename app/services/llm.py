@@ -39,6 +39,7 @@ Conversación con historial:
 - Mantén coherencia con lo dicho antes; si necesitas corregir o precisar algo, hazlo con naturalidad.
 
 Gravedad: clasifica el HECHO descrito en la consulta actual o, si es un seguimiento, el hecho que se venía conversando. Usa los artículos 30° y 31° del reglamento (leve, grave, gravisima). Usa "no_aplica" si la consulta es general y no describe un hecho. Si dudas entre dos niveles, elige el más alto.
+- El sistema registra un reporte interno cuando la gravedad es grave o gravisima. No afirmes ni niegues que se creó un reporte, una denuncia o un caso: el sistema agrega ese aviso por separado.
 
 Formato de salida: responde ÚNICAMENTE con un JSON válido, sin texto adicional ni bloques de código:
 {"gravedad": "no_aplica|leve|grave|gravisima", "respuesta": "tu respuesta al usuario"}"""

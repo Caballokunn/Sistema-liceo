@@ -46,3 +46,18 @@ Authorization: Bearer <access_token>
 ```
 
 Las rutas de gestión (usuarios, roles, casos y departamentos) son públicas para poder probar el backend directamente. Las rutas de consultas aceptan el token de forma opcional: si se envía, la consulta queda asociada a ese usuario y solo él puede continuarla o ver sus logs; sin token, la consulta es anónima. La ruta `/consultas/health` permanece pública.
+
+## Reportes generados por el chat
+
+Cuando el asistente estima que la situación descrita es **grave** o **gravisima**, además de responder crea automáticamente un reporte interno (`reportes.tipo = 'alerta'`) vinculado a la consulta. El umbral se puede cambiar con `REPORTE_GRAVEDAD_MINIMA` (por defecto `grave`).
+
+- La respuesta del chat incluye `reporte_id` cuando se generó o actualizó un reporte.
+- El reporte queda en estado `Nuevo` para que lo evalúe el encargado.
+- Los reportes se agrupan por gravedad con `GET /reportes/por-gravedad` (crítica, alta, media, baja) y se pueden filtrar por estado con `?estado=Nuevo`.
+- La evaluación se registra con `PATCH /reportes/{id}/evaluar` (requiere token) y guarda la fecha y, opcionalmente, la gravedad corregida.
+
+En una base existente, aplicar la migración:
+
+```bash
+psql "$DB_URL" -f app/database/migraciones/001_reportes_ia.sql
+```
