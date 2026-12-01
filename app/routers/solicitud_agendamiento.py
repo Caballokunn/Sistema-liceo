@@ -1,0 +1,107 @@
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.database import get_conn
+from app.schemas.solicitud_agendamiento import (
+    ActualizarSolicitudIn,
+    CrearSolicitudIn,
+    EstadoSolicitud,
+    ObtenerSolicitudOut,
+    ResponderSolicitudIn,
+    ResponderSolicitudOut,
+)
+from app.services.solicitud_agendamiento import (
+    actualizarSolicitud,
+    crearSolicitud,
+    eliminarSolicitud,
+    listarSolicitudes,
+    obtenerSolicitudPorId,
+    publicarSolicitud,
+    responderSolicitud,
+)
+
+router = APIRouter(
+    prefix="/solicitudes-agendamiento",
+    tags=["solicitudes-agendamiento"],
+)
+
+
+@router.get("/", response_model=list[ObtenerSolicitudOut])
+def listar(
+    estado: Optional[EstadoSolicitud] = Query(None),
+    solicitante_id: Optional[UUID] = Query(None),
+    incluir_no_publicadas: bool = Query(
+        False,
+        description="Incluye borradores. Por defecto las solicitudes no publicadas quedan ocultas.",
+    ),
+    conn=Depends(get_conn),
+):
+    return listarSolicitudes(
+        conn,
+        estado=estado,
+        solicitante_id=solicitante_id,
+        incluir_no_publicadas=incluir_no_publicadas,
+    )
+
+
+@router.post("/crear", response_model=ObtenerSolicitudOut)
+def crear(solicitud: CrearSolicitudIn, conn=Depends(get_conn)):
+    nueva = crearSolicitud(solicitud.model_dump(), conn)
+    if not nueva:
+        raise HTTPException(
+            status_code=400,
+            detail="Error al crear la solicitud. Verifica que el solicitante exista.",
+        )
+    return nueva
+
+
+@router.get("/{id}", response_model=ObtenerSolicitudOut)
+def obtener(id: UUID, conn=Depends(get_conn)):
+    data = obtenerSolicitudPorId(id, conn)
+    if not data:
+        raise HTTPException(status_code=404, detail="Solicitud no encontrada")
+    return data
+
+
+@router.patch("/actualizar/{id}", response_model=ObtenerSolicitudOut)
+def actualizar(id: UUID, solicitud: ActualizarSolicitudIn, conn=Depends(get_conn)):
+    data, error = actualizarSolicitud(
+        id,
+        solicitud.model_dump(exclude_unset=True),
+        conn,
+    )
+    if not data:
+        raise HTTPException(status_code=400, detail=error)
+    return data
+
+
+@router.post("/{id}/publicar", response_model=ObtenerSolicitudOut)
+def publicar(id: UUID, conn=Depends(get_conn)):
+    """Confirma una solicitud creada por el chat y la hace visible."""
+    data, error = publicarSolicitud(id, conn)
+    if not data:
+        raise HTTPException(status_code=400, detail=error)
+    return data
+
+
+@router.post("/{id}/responder", response_model=ResponderSolicitudOut)
+def responder(id: UUID, body: ResponderSolicitudIn, conn=Depends(get_conn)):
+    """Aprueba, modifica o rechaza una solicitud pendiente.
+
+    Al aprobar o modificar, la cita se crea automáticamente con el día, la
+    hora y la duración enviados, en la misma transacción.
+    """
+    data, error = responderSolicitud(id, body.model_dump(), conn)
+    if not data:
+        raise HTTPException(status_code=400, detail=error)
+    return data
+
+
+@router.delete("/eliminar/{id}", response_model=str)
+def eliminar(id: UUID, conn=Depends(get_conn)):
+    status = eliminarSolicitud(id, conn)
+    if not status:
+        raise HTTPException(status_code=400, detail="Error al eliminar la solicitud")
+    return "Solicitud eliminada exitosamente"

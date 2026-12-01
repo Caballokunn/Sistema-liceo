@@ -1,4 +1,5 @@
 import os
+from datetime import time
 
 from dotenv import load_dotenv
 
@@ -10,6 +11,16 @@ def _req(name: str) -> str:
     if not value:
         raise RuntimeError(f"Falta la variable de entorno {name}")
     return value
+
+
+def _hora(name: str, default: str) -> time:
+    value = os.environ.get(name, default)
+    try:
+        return time.fromisoformat(value)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"{name} debe tener formato HH:MM (por ejemplo {default})"
+        ) from exc
 
 
 # --- Base de datos (Supabase) ---
@@ -32,3 +43,9 @@ LLM_TIMEOUT = float(os.environ.get("LLM_TIMEOUT", "120"))
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL")
 LLM_API_KEY = os.environ.get("LLM_API_KEY")
 LLM_MODEL = os.environ.get("LLM_MODEL")
+
+# --- Horario permitido para agendar citas ---
+CITA_HORA_INICIO = _hora("CITA_HORA_INICIO", "08:00")
+CITA_HORA_FIN = _hora("CITA_HORA_FIN", "16:00")
+if CITA_HORA_FIN <= CITA_HORA_INICIO:
+    raise RuntimeError("CITA_HORA_FIN debe ser posterior a CITA_HORA_INICIO")

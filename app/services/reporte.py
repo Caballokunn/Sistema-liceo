@@ -6,14 +6,9 @@ from psycopg import Connection
 
 log = logging.getLogger("reporte")
 
-# Gravedades del reporte, de menor a mayor.
 GRAVEDADES_REPORTE = ["baja", "media", "alta", "critica"]
 GRAVEDADES_REPORTE_DESC = list(reversed(GRAVEDADES_REPORTE))
-
-# Niveles que usa el chat (reglamento), de menor a mayor.
 NIVELES_CHAT = ["no_aplica", "leve", "grave", "gravisima"]
-
-# Traducción de la gravedad estimada por el chat a la gravedad del reporte.
 MAPA_GRAVEDAD = {
     "leve": "baja",
     "grave": "alta",

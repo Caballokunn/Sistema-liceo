@@ -1,7 +1,9 @@
 from pydantic import BaseModel, Field
 from datetime import date
+from uuid import UUID
 
 class ObtenerUsuarioOut(BaseModel):
+    id: UUID
     rol: str
     departamento: str | None = None     
     nombre: str          
@@ -11,9 +13,20 @@ class ObtenerUsuarioOut(BaseModel):
     correo: str | None = None
     fecha_nacimiento: date
 
+class ListarUsuarioOut(BaseModel):
+    id: UUID
+    rol: str
+    departamento: str | None = None
+    nombre: str
+    apellido1: str
+    apellido2: str | None = None
+    rut: str
+    correo: str | None = None
+    fecha_nacimiento: date | None = None
+
 class CrearUsuarioIn(BaseModel):
     rol_id: int
-    departamento_id: int
+    departamento_id: int | None = None
     nombre: str          
     apellido1: str          
     apellido2: str | None = None
