@@ -20,6 +20,7 @@ BEGIN;
 --  1. ELIMINACIÓN DE TABLAS (orden inverso a las dependencias)
 -- ============================================================================
 DROP TABLE IF EXISTS consulta_logs           CASCADE;
+DROP TABLE IF EXISTS reportes                CASCADE;
 DROP TABLE IF EXISTS consultas               CASCADE;
 DROP TABLE IF EXISTS cita_participantes      CASCADE;
 DROP TABLE IF EXISTS citas                   CASCADE;
@@ -27,7 +28,6 @@ DROP TABLE IF EXISTS solicitudes_agendamiento CASCADE;
 DROP TABLE IF EXISTS publicacion_audiencias  CASCADE;
 DROP TABLE IF EXISTS publicaciones           CASCADE;
 DROP TABLE IF EXISTS estudiante_detalles     CASCADE;
-DROP TABLE IF EXISTS reportes                CASCADE;
 DROP TABLE IF EXISTS caso_participantes      CASCADE;
 DROP TABLE IF EXISTS caso_archivos           CASCADE;
 DROP TABLE IF EXISTS archivos                CASCADE;
@@ -183,9 +183,7 @@ CREATE TABLE reportes (
     fecha_creacion timestamp   NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT pk_reportes          PRIMARY KEY (id),
     CONSTRAINT fk_reportes_emisor   FOREIGN KEY (emisor_id)
-        REFERENCES usuarios (id) ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_reportes_consulta FOREIGN KEY (consulta_id)
-        REFERENCES consultas (id) ON UPDATE CASCADE ON DELETE SET NULL;
+        REFERENCES usuarios (id) ON UPDATE CASCADE ON DELETE RESTRICT
 );
 
 -- ============================================================================
@@ -320,6 +318,11 @@ CREATE TABLE consulta_logs (
     CONSTRAINT fk_consulta_logs_consulta FOREIGN KEY (consulta_id)
         REFERENCES consultas (id) ON UPDATE CASCADE ON DELETE CASCADE
 );
+
+ALTER TABLE reportes
+    ADD CONSTRAINT fk_reportes_consulta
+    FOREIGN KEY (consulta_id)
+    REFERENCES consultas (id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 -- ============================================================================
 --  9. ÍNDICES SOBRE CLAVES FORÁNEAS

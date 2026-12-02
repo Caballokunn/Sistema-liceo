@@ -8,6 +8,8 @@ from app.routers import (
     cita,
     consulta,
     departamento,
+    notificacion,
+    publicacion,
     reporte,
     rol,
     solicitud_agendamiento,
@@ -25,6 +27,8 @@ app.include_router(auth.router)
 app.include_router(usuario.router)
 app.include_router(rol.router)
 app.include_router(departamento.router)
+app.include_router(notificacion.router)
+app.include_router(publicacion.router)
 app.include_router(caso.router)
 app.include_router(reporte.router)
 app.include_router(consulta.router)

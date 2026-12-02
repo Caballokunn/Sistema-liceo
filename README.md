@@ -49,6 +49,16 @@ Authorization: Bearer <access_token>
 
 Las rutas de gestión (usuarios, roles, casos, departamentos, solicitudes de agendamiento y citas) son públicas para poder probar el backend directamente. Las rutas de consultas aceptan el token de forma opcional: si se envía, la consulta queda asociada a ese usuario y solo él puede continuarla o ver sus logs; sin token, la consulta es anónima. La ruta `/consultas/health` permanece pública.
 
+## Notificaciones y publicaciones
+
+Las notificaciones disponibles se gestionan con `/notificaciones/`. Permiten
+filtrar por receptor, estado de lectura y tipo.
+
+Las publicaciones se gestionan con `/publicaciones/`. Cada publicación puede
+dirigirse a uno o varios roles mediante la tabla N:M
+`publicacion_audiencias`. Al crear o actualizar una publicación, las audiencias
+se indican con `audiencias_ids`.
+
 ## Reportes generados por el chat
 
 Cuando el asistente estima que la situación descrita es **grave** o **gravisima**, además de responder crea automáticamente un reporte interno (`reportes.tipo = 'alerta'`) vinculado a la consulta. El umbral se puede cambiar con `REPORTE_GRAVEDAD_MINIMA` (por defecto `grave`).
