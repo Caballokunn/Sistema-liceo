@@ -1,13 +1,66 @@
 from uuid import UUID
 from psycopg import Connection
 
+from app.services.notificacion import (
+    notificarUsuarios,
+    obtenerUsuariosPorDepartamento,
+    obtenerUsuariosPorIds,
+)
+
+
+COLUMNAS_CASO = """
+    c.id,
+    c.departamento_id,
+    d.nombre AS departamento_nombre,
+    c.encargado_id,
+    CONCAT_WS(' ', u.nombre, u.apellido1) AS encargado_nombre,
+    c.tipo_caso,
+    c.titulo,
+    c.descripcion,
+    c.prioridad,
+    c.estado,
+    c.fecha_creacion,
+    COALESCE((
+        SELECT json_agg(json_build_object(
+            'usuario_id', cp.usuario_id,
+            'nombre', pu.nombre,
+            'apellido1', pu.apellido1,
+            'rut', pu.rut,
+            'rol_en_caso', cp.rol_en_caso
+        ) ORDER BY pu.apellido1, pu.nombre, pu.id)
+        FROM caso_participantes cp
+        JOIN usuarios pu ON pu.id = cp.usuario_id
+        WHERE cp.caso_id = c.id
+    ), '[]'::json) AS participantes
+"""
+
 
 def _formatearFolio(caso_id: int, fecha_creacion) -> str:
     anio = fecha_creacion.year if fecha_creacion else 2026
     return f"CASO-{anio}-{caso_id:04d}"
 
 
+def _guardarParticipantes(cur, caso_id: int, participantes: list[dict]) -> None:
+    """Reemplaza la lista completa de participantes de un caso."""
+    cur.execute("DELETE FROM caso_participantes WHERE caso_id = %s", (caso_id,))
+    for participante in participantes:
+        cur.execute(
+            """
+            INSERT INTO caso_participantes (caso_id, usuario_id, rol_en_caso)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (caso_id, usuario_id)
+            DO UPDATE SET rol_en_caso = EXCLUDED.rol_en_caso
+            """,
+            (
+                caso_id,
+                participante["usuario_id"],
+                participante.get("rol_en_caso"),
+            ),
+        )
+
+
 def crearCaso(datos: dict, conn: Connection) -> dict | None:
+    datos = dict(datos)
     participantes = datos.pop("participantes", [])
     try:
         with conn.cursor() as cur:
@@ -35,22 +88,41 @@ def crearCaso(datos: dict, conn: Connection) -> dict | None:
                 conn.rollback()
                 return None
 
-            for p in participantes:
-                cur.execute(
-                    """
-                    INSERT INTO caso_participantes (caso_id, usuario_id, rol_en_caso)
-                    VALUES (%s, %s, %s)
-                    ON CONFLICT (caso_id, usuario_id)
-                    DO UPDATE SET rol_en_caso = EXCLUDED.rol_en_caso
-                    """,
-                    (caso["id"], p["usuario_id"], p.get("rol_en_caso")),
-                )
+            _guardarParticipantes(cur, caso["id"], participantes)
 
         conn.commit()
-        return obtenerCasoPorId(caso["id"], conn)
     except Exception:
         conn.rollback()
         return None
+
+    caso_creado = obtenerCasoPorId(caso["id"], conn)
+    if caso_creado:
+        ids = []
+        if caso_creado.get("encargado_id"):
+            ids.append(caso_creado["encargado_id"])
+        ids += [p["usuario_id"] for p in caso_creado.get("participantes", [])]
+
+        destinatarios = obtenerUsuariosPorIds(ids, conn)
+        if not caso_creado.get("encargado_id"):
+            destinatarios += obtenerUsuariosPorDepartamento(
+                caso_creado["departamento_id"],
+                conn,
+            )
+
+        notificarUsuarios(
+            destinatarios,
+            tipo_notificacion="caso",
+            titulo=f"Nuevo caso {caso_creado['folio']}",
+            mensaje=(
+                f"Se registró el caso '{caso_creado['titulo']}' "
+                f"({caso_creado['tipo_caso']}) con prioridad "
+                f"{caso_creado['prioridad']} en "
+                f"{caso_creado.get('departamento_nombre') or 'el departamento asignado'}."
+            ),
+            conn=conn,
+        )
+
+    return caso_creado
 
 
 def listarCasos(
@@ -77,18 +149,7 @@ def listarCasos(
     with conn.cursor() as cur:
         cur.execute(
             f"""
-            SELECT
-                c.id,
-                c.departamento_id,
-                d.nombre AS departamento_nombre,
-                c.encargado_id,
-                CONCAT_WS(' ', u.nombre, u.apellido1) AS encargado_nombre,
-                c.tipo_caso,
-                c.titulo,
-                c.descripcion,
-                c.prioridad,
-                c.estado,
-                c.fecha_creacion
+            SELECT {COLUMNAS_CASO}
             FROM casos c
             LEFT JOIN departamentos d ON d.id = c.departamento_id
             LEFT JOIN usuarios u ON u.id = c.encargado_id
@@ -99,28 +160,16 @@ def listarCasos(
         )
         filas = cur.fetchall()
 
-    for f in filas:
-        f["folio"] = _formatearFolio(f["id"], f["fecha_creacion"])
-        f["participantes"] = []
+    for fila in filas:
+        fila["folio"] = _formatearFolio(fila["id"], fila["fecha_creacion"])
     return filas
 
 
 def obtenerCasoPorId(caso_id: int, conn: Connection) -> dict | None:
     with conn.cursor() as cur:
         cur.execute(
-            """
-            SELECT
-                c.id,
-                c.departamento_id,
-                d.nombre AS departamento_nombre,
-                c.encargado_id,
-                CONCAT_WS(' ', u.nombre, u.apellido1) AS encargado_nombre,
-                c.tipo_caso,
-                c.titulo,
-                c.descripcion,
-                c.prioridad,
-                c.estado,
-                c.fecha_creacion
+            f"""
+            SELECT {COLUMNAS_CASO}
             FROM casos c
             LEFT JOIN departamentos d ON d.id = c.departamento_id
             LEFT JOIN usuarios u ON u.id = c.encargado_id
@@ -129,49 +178,50 @@ def obtenerCasoPorId(caso_id: int, conn: Connection) -> dict | None:
             (caso_id,),
         )
         caso = cur.fetchone()
-        if not caso:
-            return None
 
-        cur.execute(
-            """
-            SELECT
-                cp.usuario_id,
-                u.nombre,
-                u.apellido1,
-                u.rut,
-                cp.rol_en_caso
-            FROM caso_participantes cp
-            JOIN usuarios u ON u.id = cp.usuario_id
-            WHERE cp.caso_id = %s
-            """,
-            (caso_id,),
-        )
-        caso["participantes"] = cur.fetchall()
-
-    caso["folio"] = _formatearFolio(caso["id"], caso["fecha_creacion"])
+    if caso:
+        caso["folio"] = _formatearFolio(caso["id"], caso["fecha_creacion"])
     return caso
 
 
-def actualizarCaso(caso_id: int, datos: dict, conn: Connection) -> bool:
+def actualizarCaso(
+    caso_id: int,
+    datos: dict,
+    conn: Connection,
+) -> dict | None:
+    datos = dict(datos)
+    participantes_enviados = (
+        "participantes" in datos and datos["participantes"] is not None
+    )
+    participantes = datos.pop("participantes", None)
     campos = {k: v for k, v in datos.items() if v is not None}
-    if not campos:
-        return False
 
-    set_sql = ", ".join(f"{col} = %s" for col in campos.keys())
-    valores = list(campos.values()) + [caso_id]
+    if not campos and not participantes_enviados:
+        return None
 
     try:
         with conn.cursor() as cur:
-            cur.execute(
-                f"UPDATE casos SET {set_sql} WHERE id = %s RETURNING id",
-                valores,
-            )
-            actualizado = cur.fetchone() is not None
+            cur.execute("SELECT id FROM casos WHERE id = %s", (caso_id,))
+            if not cur.fetchone():
+                conn.rollback()
+                return None
+
+            if campos:
+                set_sql = ", ".join(f"{col} = %s" for col in campos)
+                cur.execute(
+                    f"UPDATE casos SET {set_sql} WHERE id = %s",
+                    list(campos.values()) + [caso_id],
+                )
+
+            if participantes_enviados:
+                _guardarParticipantes(cur, caso_id, participantes or [])
+
         conn.commit()
-        return actualizado
     except Exception:
         conn.rollback()
-        return False
+        return None
+
+    return obtenerCasoPorId(caso_id, conn)
 
 
 def cambiarEstadoCaso(caso_id: int, nuevo_estado: str, conn: Connection) -> bool:
@@ -244,6 +294,29 @@ def agregarParticipante(caso_id: int, usuario_id: UUID, rol_en_caso: str, conn: 
             ok = cur.fetchone() is not None
         conn.commit()
         return ok
+    except Exception:
+        conn.rollback()
+        return False
+
+
+def quitarParticipante(
+    caso_id: int,
+    usuario_id: UUID,
+    conn: Connection,
+) -> bool:
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                DELETE FROM caso_participantes
+                WHERE caso_id = %s AND usuario_id = %s
+                RETURNING caso_id
+                """,
+                (caso_id, usuario_id),
+            )
+            eliminado = cur.fetchone() is not None
+        conn.commit()
+        return eliminado
     except Exception:
         conn.rollback()
         return False

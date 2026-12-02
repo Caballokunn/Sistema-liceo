@@ -44,6 +44,11 @@ LLM_BASE_URL = os.environ.get("LLM_BASE_URL")
 LLM_API_KEY = os.environ.get("LLM_API_KEY")
 LLM_MODEL = os.environ.get("LLM_MODEL")
 
+# --- Departamento que atiende las solicitudes de agendamiento ---
+DEPARTAMENTO_CONVIVENCIA = os.environ.get(
+    "DEPARTAMENTO_CONVIVENCIA", "Convivencia Escolar"
+)
+
 # --- Horario permitido para agendar citas ---
 CITA_HORA_INICIO = _hora("CITA_HORA_INICIO", "08:00")
 CITA_HORA_FIN = _hora("CITA_HORA_FIN", "16:00")

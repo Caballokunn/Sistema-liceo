@@ -3,6 +3,12 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from app.services.notificacion import (
+    notificarUsuarios,
+    obtenerTodosLosUsuarios,
+    obtenerUsuariosPorRoles,
+)
+
 
 log = logging.getLogger("publicacion")
 
@@ -20,6 +26,43 @@ def _cargarAudiencias(publicacion_id: UUID, conn: Connection) -> list[dict]:
             (publicacion_id,),
         )
         return cur.fetchall()
+
+
+def _notificarPublicacion(publicacion: dict | None, conn: Connection) -> None:
+    if not publicacion or not publicacion.get("publicado"):
+        return
+
+    roles_ids = [audiencia["id"] for audiencia in publicacion.get("audiencias", [])]
+    if roles_ids:
+        destinatarios = obtenerUsuariosPorRoles(roles_ids, conn)
+    else:
+        destinatarios = obtenerTodosLosUsuarios(conn)
+
+    autor_id = publicacion.get("autor_id")
+    destinatarios = [
+        usuario for usuario in destinatarios if usuario["id"] != autor_id
+    ]
+
+    contenido = (publicacion.get("contenido") or "").strip()
+    resumen = contenido[:200] + ("..." if len(contenido) > 200 else "")
+    if resumen:
+        mensaje = (
+            f"{publicacion.get('autor_nombre') or 'Un usuario'} publicó: "
+            f"{resumen}"
+        )
+    else:
+        mensaje = (
+            f"{publicacion.get('autor_nombre') or 'Un usuario'} publicó una "
+            "nueva publicación."
+        )
+
+    notificarUsuarios(
+        destinatarios,
+        tipo_notificacion="publicacion",
+        titulo=f"Nueva publicación: {publicacion['titulo']}",
+        mensaje=mensaje,
+        conn=conn,
+    )
 
 
 def crearPublicacion(datos: dict, conn: Connection) -> dict | None:
@@ -57,11 +100,14 @@ def crearPublicacion(datos: dict, conn: Connection) -> dict | None:
                     (publicacion["id"], rol_id),
                 )
         conn.commit()
-        return obtenerPublicacionPorId(publicacion["id"], conn)
     except Exception:
         conn.rollback()
         log.exception("No se pudo crear la publicacion")
         return None
+
+    creada = obtenerPublicacionPorId(publicacion["id"], conn)
+    _notificarPublicacion(creada, conn)
+    return creada
 
 
 def listarPublicaciones(
@@ -143,6 +189,12 @@ def actualizarPublicacion(
 
     if not campos and audiencias is None:
         return None
+
+    publicado_antes = None
+    if datos.get("publicado") is not None:
+        anterior = obtenerPublicacionPorId(publicacion_id, conn)
+        publicado_antes = anterior["publicado"] if anterior else None
+
     try:
         with conn.cursor() as cur:
             if campos:
@@ -185,11 +237,19 @@ def actualizarPublicacion(
                         (publicacion_id, rol_id),
                     )
         conn.commit()
-        return obtenerPublicacionPorId(publicacion_id, conn)
     except Exception:
         conn.rollback()
         log.exception("No se pudo actualizar la publicacion %s", publicacion_id)
         return None
+
+    actualizada = obtenerPublicacionPorId(publicacion_id, conn)
+    if (
+        actualizada
+        and actualizada["publicado"]
+        and publicado_antes is False
+    ):
+        _notificarPublicacion(actualizada, conn)
+    return actualizada
 
 
 def publicarPublicacion(publicacion_id: UUID, publicado: bool, conn: Connection) -> dict | None:

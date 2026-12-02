@@ -4,6 +4,12 @@ from uuid import UUID
 from psycopg import Connection
 
 import app.config as config
+from app.services.notificacion import (
+    formatearFechaHora,
+    notificarUsuarios,
+    obtenerUsuariosConvivencia,
+    obtenerUsuariosPorIds,
+)
 
 
 COLUMNAS_CITA = """
@@ -200,6 +206,21 @@ def crearCita(datos: dict, conn: Connection) -> tuple[dict | None, str]:
     cita = obtenerCitaPorId(cita_id, conn)
     if not cita:
         return None, "No se pudo obtener la cita creada"
+
+    ids = [cita.get("solicitante_id")]
+    ids += [p["usuario_id"] for p in cita.get("participantes", [])]
+    notificarUsuarios(
+        obtenerUsuariosPorIds(ids, conn),
+        tipo_notificacion="cita",
+        titulo="Nueva cita programada",
+        mensaje=(
+            "Se programó una cita para el "
+            f"{formatearFechaHora(cita['hora_inicio'])} "
+            f"hasta {formatearFechaHora(cita['hora_fin'])}. "
+            f"Modalidad: {cita.get('modalidad') or 'no especificada'}."
+        ),
+        conn=conn,
+    )
     return cita, ""
 
 
@@ -425,10 +446,32 @@ def reagendarCita(
         conn.rollback()
         return None, f"Error al reagendar la cita: {exc}"
 
+    cita_anterior = obtenerCitaPorId(cita_id, conn)
+    solicitud = obtenerSolicitudPorId(nueva_solicitud_id, conn)
+
+    if cita_anterior and solicitud:
+        ids = [cita_anterior.get("solicitante_id")]
+        ids += [p["usuario_id"] for p in cita_anterior.get("participantes", [])]
+        destinatarios = obtenerUsuariosPorIds(ids, conn)
+        destinatarios += obtenerUsuariosConvivencia(conn)
+        notificarUsuarios(
+            destinatarios,
+            tipo_notificacion="cita",
+            titulo="Cita reagendada",
+            mensaje=(
+                "La cita del "
+                f"{formatearFechaHora(cita_anterior['hora_inicio'])} "
+                "fue marcada para reagendar. Se creó una nueva solicitud "
+                "pendiente para "
+                f"{solicitud['solicitante_nombre'] or 'el solicitante'}."
+            ),
+            conn=conn,
+        )
+
     return (
         {
-            "cita_anterior": obtenerCitaPorId(cita_id, conn),
-            "solicitud": obtenerSolicitudPorId(nueva_solicitud_id, conn),
+            "cita_anterior": cita_anterior,
+            "solicitud": solicitud,
         },
         "Solicitud de reagendamiento creada exitosamente",
     )

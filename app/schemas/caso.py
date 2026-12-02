@@ -37,6 +37,13 @@ class ActualizarCasoIn(BaseModel):
     titulo: Optional[str] = Field(None, max_length=200)
     descripcion: Optional[str] = None
     prioridad: Optional[PrioridadCaso] = None
+    participantes: Optional[list[ParticipanteCasoIn]] = Field(
+        default=None,
+        description=(
+            "Si se envía, reemplaza la lista completa de participantes. "
+            "Usa [] para quitarlos todos, o incluye solo los que deben quedar."
+        ),
+    )
 
 
 class CambiarEstadoCasoIn(BaseModel):

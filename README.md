@@ -16,6 +16,7 @@ LLM_API_KEY=tu-clave
 LLM_MODEL=nombre-del-modelo
 CITA_HORA_INICIO=08:00
 CITA_HORA_FIN=16:00
+DEPARTAMENTO_CONVIVENCIA=Convivencia Escolar
 ```
 
 ## Inicio de sesión
@@ -54,10 +55,41 @@ Las rutas de gestión (usuarios, roles, casos, departamentos, solicitudes de age
 Las notificaciones disponibles se gestionan con `/notificaciones/`. Permiten
 filtrar por receptor, estado de lectura y tipo.
 
+Además, el backend genera notificaciones automáticamente al completar estas
+operaciones:
+
+- **Solicitud publicada:** notifica a los usuarios del departamento
+  `Convivencia Escolar` (configurable con `DEPARTAMENTO_CONVIVENCIA`).
+- **Solicitud respondida:** notifica al solicitante con la decisión y, si
+  corresponde, la fecha y hora de la cita.
+- **Cita creada:** notifica al solicitante y a todos los participantes.
+- **Cita reagendada:** notifica a los participantes de la cita anterior y a
+  `Convivencia Escolar`.
+- **Caso creado:** notifica al encargado y a los participantes; si no hay
+  encargado, notifica a los usuarios del departamento asignado.
+- **Publicación publicada:** notifica a los usuarios de los roles de audiencia.
+  Si la publicación no tiene audiencias, notifica a todos los usuarios.
+
+Las notificaciones se guardan con estado `pendiente` y quedan disponibles en
+`GET /notificaciones/`.
+
 Las publicaciones se gestionan con `/publicaciones/`. Cada publicación puede
 dirigirse a uno o varios roles mediante la tabla N:M
 `publicacion_audiencias`. Al crear o actualizar una publicación, las audiencias
 se indican con `audiencias_ids`.
+
+## Casos y participantes
+
+Al crear un caso se pueden enviar `participantes` con `usuario_id` y
+`rol_en_caso`. Tanto el listado (`GET /casos/`) como el detalle
+(`GET /casos/{id}`) devuelven la lista de participantes.
+
+`PATCH /casos/actualizar/{id}` acepta `participantes` para reemplazar la lista
+completa: enviar `[]` quita a todos, o se puede enviar solo la lista final que
+debe quedar. Además, se puede agregar o quitar un participante individualmente:
+
+- `POST /casos/{id}/participantes`
+- `DELETE /casos/{id}/participantes/{usuario_id}`
 
 ## Reportes generados por el chat
 

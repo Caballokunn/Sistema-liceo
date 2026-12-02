@@ -3,9 +3,8 @@ from uuid import UUID
 
 from psycopg import Connection
 
+from app.config import DEPARTAMENTO_CONVIVENCIA
 from app.services.cita import COLUMNAS_CITA
-
-DEPARTAMENTO_CONVIVENCIA = "Convivencia Escolar"
 
 
 def obtenerEncargadoConvivencia(

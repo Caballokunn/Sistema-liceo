@@ -19,6 +19,7 @@ from app.services.caso import (
     derivarCaso,
     listarCasos,
     obtenerCasoPorId,
+    quitarParticipante,
 )
 
 router = APIRouter(prefix="/casos", tags=["casos"])
@@ -53,12 +54,12 @@ def crear(caso: CrearCasoIn, conn=Depends(get_conn)):
     return nuevo
 
 
-@router.patch("/actualizar/{id}", response_model=str)
+@router.patch("/actualizar/{id}", response_model=ObtenerCasoOut)
 def actualizar(id: int, caso: ActualizarCasoIn, conn=Depends(get_conn)):
-    status = actualizarCaso(id, caso.model_dump(), conn)
-    if not status:
+    data = actualizarCaso(id, caso.model_dump(exclude_unset=True), conn)
+    if not data:
         raise HTTPException(status_code=400, detail="Error al actualizar el caso o sin cambios")
-    return "Caso actualizado exitosamente"
+    return data
 
 
 @router.patch("/{id}/estado", response_model=str)
@@ -89,3 +90,14 @@ def vincular_participante(id: int, participante: ParticipanteCasoIn, conn=Depend
     if not ok:
         raise HTTPException(status_code=400, detail="Error al agregar participante al caso")
     return "Participante vinculado exitosamente"
+
+
+@router.delete("/{id}/participantes/{usuario_id}", response_model=str)
+def desvincular_participante(id: int, usuario_id: UUID, conn=Depends(get_conn)):
+    ok = quitarParticipante(id, usuario_id, conn)
+    if not ok:
+        raise HTTPException(
+            status_code=404,
+            detail="Participante no encontrado en el caso",
+        )
+    return "Participante desvinculado exitosamente"

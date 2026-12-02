@@ -9,6 +9,12 @@ from app.services.cita import (
     obtenerCitaPorId,
     validarDisponibilidad,
 )
+from app.services.notificacion import (
+    formatearFechaHora,
+    notificarUsuarios,
+    obtenerUsuariosConvivencia,
+    obtenerUsuariosPorIds,
+)
 
 
 COLUMNAS_SOLICITUD = """
@@ -232,7 +238,26 @@ def publicarSolicitud(
         conn.rollback()
         return None, "Error al publicar la solicitud"
 
-    return obtenerSolicitudPorId(solicitud_id, conn), ""
+    solicitud = obtenerSolicitudPorId(solicitud_id, conn)
+    if solicitud:
+        destinatarios = [
+            usuario
+            for usuario in obtenerUsuariosConvivencia(conn)
+            if usuario["id"] != solicitud["solicitante_id"]
+        ]
+        notificarUsuarios(
+            destinatarios,
+            tipo_notificacion="solicitud_agendamiento",
+            titulo="Nueva solicitud de agendamiento",
+            mensaje=(
+                f"{solicitud['solicitante_nombre'] or 'Un usuario'} publicó "
+                f"una solicitud de tipo '{solicitud['tipo_solicitud']}'. "
+                "Ingresa al sistema para revisarla y agendar la cita."
+            ),
+            conn=conn,
+        )
+
+    return solicitud, ""
 
 
 def responderSolicitud(
@@ -360,11 +385,38 @@ def responderSolicitud(
         "modificar": "Solicitud modificada y cita creada con la nueva fecha",
         "rechazar": "Solicitud rechazada exitosamente",
     }
+
+    solicitud = obtenerSolicitudPorId(solicitud_id, conn)
+    cita = obtenerCitaPorId(cita_id, conn) if cita_id else None
+
+    if solicitud:
+        if decision == "rechazar":
+            titulo = "Solicitud de agendamiento rechazada"
+            mensaje = "Tu solicitud de agendamiento fue rechazada."
+        else:
+            estado_texto = "aprobada" if decision == "aprobar" else "modificada"
+            titulo = f"Solicitud de agendamiento {estado_texto}"
+            mensaje = f"Tu solicitud fue {estado_texto}."
+            if cita:
+                mensaje += (
+                    " La cita quedó programada para el "
+                    f"{formatearFechaHora(cita['hora_inicio'])} "
+                    f"hasta {formatearFechaHora(cita['hora_fin'])}."
+                )
+
+        notificarUsuarios(
+            obtenerUsuariosPorIds([solicitud["solicitante_id"]], conn),
+            tipo_notificacion="solicitud_agendamiento",
+            titulo=titulo,
+            mensaje=mensaje,
+            conn=conn,
+        )
+
     return (
         {
             "mensaje": mensajes[decision],
-            "solicitud": obtenerSolicitudPorId(solicitud_id, conn),
-            "cita": obtenerCitaPorId(cita_id, conn) if cita_id else None,
+            "solicitud": solicitud,
+            "cita": cita,
         },
         "",
     )
