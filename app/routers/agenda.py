@@ -8,8 +8,13 @@ from app.database import get_conn
 from app.schemas.agenda import AgendaOut
 from app.schemas.cita import EstadoCita
 from app.services.agenda import obtenerAgenda
+from app.services.permisos import get_current_user_context, require_convivencia
 
-router = APIRouter(prefix="/agenda", tags=["agenda"])
+router = APIRouter(
+    prefix="/agenda",
+    tags=["agenda"],
+    dependencies=[Depends(get_current_user_context)],
+)
 
 
 @router.get("/", response_model=AgendaOut)
@@ -22,8 +27,11 @@ def obtener(
     hasta: Optional[date] = Query(None),
     estado: Optional[EstadoCita] = Query(None),
     conn=Depends(get_conn),
+    usuario=Depends(require_convivencia),
 ):
     """Agenda del encargado agrupada por día."""
+    if encargado_id != usuario["id"]:
+        raise HTTPException(status_code=404, detail="Agenda no encontrada")
     if desde and hasta and desde > hasta:
         raise HTTPException(
             status_code=400,

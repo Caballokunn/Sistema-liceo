@@ -48,12 +48,51 @@ Enviar el token en las rutas protegidas:
 Authorization: Bearer <access_token>
 ```
 
-Las rutas de gestión (usuarios, roles, casos, departamentos, solicitudes de agendamiento y citas) son públicas para poder probar el backend directamente. Las rutas de consultas aceptan el token de forma opcional: si se envía, la consulta queda asociada a ese usuario y solo él puede continuarla o ver sus logs; sin token, la consulta es anónima. La ruta `/consultas/health` permanece pública.
+### Crear una cuenta Administradora
+
+La API exige una cuenta Administradora para gestionar usuarios, roles y
+departamentos. Si ya hay otro Administrador en la base y necesitas crear tu
+propia cuenta, revisa que `.env` apunte a la base correcta y ejecuta desde la
+raíz del proyecto:
+
+```powershell
+python scripts\crear_admin_inicial.py --confirm
+```
+
+El comando solicita tus datos y contraseña de forma interactiva y permite
+crear más de una cuenta Administradora. Luego inicia sesión en
+`POST /auth/login` para obtener tu token. No compartas la contraseña de otra
+persona.
+
+Las rutas de consultas aceptan el token de forma opcional: si se envía, la
+consulta queda asociada a ese usuario y solo él puede continuarla o ver sus
+logs; sin token, la consulta es anónima. `/consultas/health` permanece pública.
+
+## Roles y permisos
+
+Las rutas de gestión requieren autenticación. Los permisos se determinan con el
+rol y departamento vigentes en la base de datos:
+
+- **Administración:** gestiona usuarios, roles y departamentos.
+- **Convivencia Escolar:** gestiona casos, reportes, solicitudes, citas,
+  publicaciones y notificaciones. La agenda solo permite consultar la agenda
+  del usuario autenticado.
+- **Estudiantes y apoderados:** consultan sus propias solicitudes, citas,
+  reportes y notificaciones; su identidad se obtiene del token al crear
+  solicitudes o reportes.
+- **Personal derivado:** consulta casos asignados a su departamento, con
+  información confidencial ocultada, y puede actualizar su estado.
+- **Docentes:** no tienen acceso a expedientes de estudiantes; falta modelar la
+  relación docente-jefatura-curso para habilitar ese alcance.
+
+Administración no obtiene acceso general a los expedientes de convivencia.
 
 ## Notificaciones y publicaciones
 
-Las notificaciones disponibles se gestionan con `/notificaciones/`. Permiten
-filtrar por receptor, estado de lectura y tipo.
+Las notificaciones disponibles se consultan en `/notificaciones/`. Los usuarios
+solo pueden consultar y marcar como leídas las notificaciones que reciben.
+Convivencia y Administración pueden crear, actualizar y eliminar notificaciones.
+Se puede filtrar por estado de lectura y tipo.
 
 Además, el backend genera notificaciones automáticamente al completar estas
 operaciones:
@@ -73,13 +112,16 @@ operaciones:
 Las notificaciones se guardan con estado `pendiente` y quedan disponibles en
 `GET /notificaciones/`.
 
-Las publicaciones se gestionan con `/publicaciones/`. Cada publicación puede
+Convivencia gestiona publicaciones en `/publicaciones/`. Cada publicación puede
 dirigirse a uno o varios roles mediante la tabla N:M
 `publicacion_audiencias`. Al crear o actualizar una publicación, las audiencias
-se indican con `audiencias_ids`.
+se indican con `audiencias_ids`. Los usuarios solo ven publicaciones publicadas
+dirigidas a su rol o sin audiencia específica.
 
 ## Casos y participantes
 
+Convivencia gestiona los casos. Personal Derivado solo ve casos asignados a su
+departamento; la respuesta oculta descripción, participantes y encargado.
 Al crear un caso se pueden enviar `participantes` con `usuario_id` y
 `rol_en_caso`. Tanto el listado (`GET /casos/`) como el detalle
 (`GET /casos/{id}`) devuelven la lista de participantes.
@@ -93,24 +135,26 @@ debe quedar. Además, se puede agregar o quitar un participante individualmente:
 
 ## Reportes generados por el chat
 
-Cuando el asistente estima que la situación descrita es **grave** o **gravisima**, además de responder crea automáticamente un reporte interno (`reportes.tipo = 'alerta'`) vinculado a la consulta. El umbral se puede cambiar con `REPORTE_GRAVEDAD_MINIMA` (por defecto `grave`).
+Cuando el asistente estima que la situación descrita es **grave** o **gravisima**, además de responder crea automáticamente un reporte interno (`reportes.tipo = 'alerta'`) vinculado a la consulta. El umbral actual es `grave`.
 
 - La respuesta del chat incluye `reporte_id` cuando se generó o actualizó un reporte.
 - El reporte queda en estado `Nuevo` para que lo evalúe el encargado.
 - Los reportes se agrupan por gravedad con `GET /reportes/por-gravedad` (crítica, alta, media, baja) y se pueden filtrar por estado con `?estado=Nuevo`.
-- La evaluación se registra con `PATCH /reportes/{id}/evaluar` (requiere token) y guarda la fecha y, opcionalmente, la gravedad corregida.
+- Estudiantes y apoderados solo pueden consultar reportes que ellos mismos
+  emitieron; Convivencia puede revisar y evaluar reportes.
+- La evaluación se registra con `PATCH /reportes/{id}/evaluar` y guarda la
+  fecha y, opcionalmente, la gravedad corregida.
 
-En una base existente, aplicar la migración:
-
-```bash
-psql "$DB_URL" -f app/database/migraciones/001_reportes_ia.sql
-```
+El esquema actualizado, incluidas las columnas del reporte asociadas al chat,
+está definido en `app/database/bd.sql`. No hay una migración incremental
+incluida para bases existentes.
 
 ## Agendamiento de citas
 
 El agendamiento usa las tablas `solicitudes_agendamiento`, `citas` y
-`cita_participantes` de `app/database/bd.sql`. Al igual que casos, los
-endpoints son públicos.
+`cita_participantes` de `app/database/bd.sql`. Estudiantes y apoderados
+gestionan sus propias solicitudes y pueden cancelar sus citas; solo Convivencia
+responde solicitudes y administra las citas.
 
 ### Estados
 
@@ -143,11 +187,11 @@ la solicitud sea visible. El listado solo incluye borradores con
 | `GET` | `/solicitudes-agendamiento/{id}` | Obtiene una solicitud con sus citas. |
 | `PATCH` | `/solicitudes-agendamiento/actualizar/{id}` | Edita una solicitud `no_publicada`. |
 | `POST` | `/solicitudes-agendamiento/{id}/publicar` | Pasa la solicitud a `pendiente`. |
-| `POST` | `/solicitudes-agendamiento/{id}/responder` | Aprueba, modifica o rechaza. |
+| `POST` | `/solicitudes-agendamiento/{id}/responder` | Convivencia aprueba, modifica o rechaza. El encargado se toma de la sesión. |
 | `DELETE` | `/solicitudes-agendamiento/eliminar/{id}` | Elimina la solicitud y sus citas en cascada. |
 
-Para responder se envía `decision`, el `encargado_id` y, al aprobar o
-modificar, el día, la hora y la duración:
+Para responder se envía `decision` y, al aprobar o modificar, el día, la hora y
+la duración:
 
 - `aprobar`: crea la cita con la fecha, hora y duración indicadas y deja la solicitud `aprobada`.
 - `modificar`: igual que aprobar, pero deja la solicitud `modificada`.
@@ -160,7 +204,6 @@ solicitante como participantes.
 ```json
 {
   "decision": "aprobar",
-  "encargado_id": "00000000-0000-0000-0000-000000000000",
   "fecha": "2026-12-10",
   "hora_inicio": "10:00",
   "duracion_minutos": 30,
@@ -182,6 +225,7 @@ que en `POST /citas/crear`.
 | `GET` | `/citas/{id}` | Obtiene una cita con sus participantes. |
 | `PATCH` | `/citas/actualizar/{id}` | Edita la cita y/o reemplaza sus participantes. |
 | `POST` | `/citas/{id}/reagendar` | Marca la cita como `reagendada` y crea una nueva solicitud enlazada con `solicitud_inicial`. |
+| `POST` | `/citas/{id}/cancelar` | Cancela una cita programada del solicitante autenticado. |
 | `DELETE` | `/citas/eliminar/{id}` | Elimina la cita; la solicitud se conserva. |
 
 ### Agenda del encargado

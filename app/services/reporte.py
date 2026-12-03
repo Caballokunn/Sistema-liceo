@@ -135,6 +135,7 @@ def listarReportes(
     conn: Connection,
     estado: str | None = None,
     gravedad: str | None = None,
+    emisor_id: UUID | None = None,
 ) -> list[dict]:
     filtros = []
     params = []
@@ -145,6 +146,9 @@ def listarReportes(
     if gravedad:
         filtros.append("gravedad = %s")
         params.append(gravedad)
+    if emisor_id:
+        filtros.append("emisor_id = %s")
+        params.append(emisor_id)
 
     where_sql = f"WHERE {' AND '.join(filtros)}" if filtros else ""
 
@@ -161,9 +165,13 @@ def listarReportes(
         return cur.fetchall()
 
 
-def listarReportesPorGravedad(conn: Connection, estado: str | None = None) -> list[dict]:
+def listarReportesPorGravedad(
+    conn: Connection,
+    estado: str | None = None,
+    emisor_id: UUID | None = None,
+) -> list[dict]:
     """Agrupa los reportes de mayor a menor gravedad (crítica, alta, media, baja)."""
-    reportes = listarReportes(conn, estado=estado)
+    reportes = listarReportes(conn, estado=estado, emisor_id=emisor_id)
     grupos = {g: [] for g in GRAVEDADES_REPORTE_DESC}
     for r in reportes:
         if r.get("gravedad") in grupos:

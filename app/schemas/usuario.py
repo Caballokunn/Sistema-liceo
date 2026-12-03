@@ -31,7 +31,7 @@ class CrearUsuarioIn(BaseModel):
     apellido1: str          
     apellido2: str | None = None
     rut: str          
-    correo: str | None = None
+    correo: str
     fecha_nacimiento: date
     contrasena: str = Field(min_length=8, max_length=72)
 

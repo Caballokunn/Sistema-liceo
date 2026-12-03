@@ -16,9 +16,14 @@ from app.services.publicacion import (
     obtenerPublicacionPorId,
     publicarPublicacion,
 )
+from app.services.permisos import get_current_user_context, require_convivencia
 
 
-router = APIRouter(prefix="/publicaciones", tags=["publicaciones"])
+router = APIRouter(
+    prefix="/publicaciones",
+    tags=["publicaciones"],
+    dependencies=[Depends(get_current_user_context)],
+)
 
 
 @router.get("/", response_model=list[ObtenerPublicacionOut])
@@ -28,27 +33,56 @@ def listar(
     categoria: str | None = Query(None),
     rol_audiencia_id: int | None = Query(None),
     conn=Depends(get_conn),
+    usuario=Depends(get_current_user_context),
 ):
+    if usuario["categoria"] == "convivencia":
+        publicado_filtro = publicado
+        rol_audiencia_filtro = rol_audiencia_id
+    else:
+        publicado_filtro = True
+        rol_audiencia_filtro = usuario["rol_id"]
     return listarPublicaciones(
         conn,
-        publicado=publicado,
-        autor_id=autor_id,
+        publicado=publicado_filtro,
+        autor_id=autor_id if usuario["categoria"] == "convivencia" else None,
         categoria=categoria,
-        rol_audiencia_id=rol_audiencia_id,
+        rol_audiencia_id=rol_audiencia_filtro,
     )
 
 
 @router.get("/{id}", response_model=ObtenerPublicacionOut)
-def obtener(id: UUID, conn=Depends(get_conn)):
+def obtener(
+    id: UUID,
+    conn=Depends(get_conn),
+    usuario=Depends(get_current_user_context),
+):
     data = obtenerPublicacionPorId(id, conn)
     if not data:
+        raise HTTPException(status_code=404, detail="Publicacion no encontrada")
+    audiencias = data.get("audiencias", [])
+    visible_por_rol = not audiencias or any(
+        audiencia["id"] == usuario["rol_id"] for audiencia in audiencias
+    )
+    if usuario["categoria"] != "convivencia" and (
+        not data["publicado"] or not visible_por_rol
+    ):
         raise HTTPException(status_code=404, detail="Publicacion no encontrada")
     return data
 
 
-@router.post("/crear", response_model=ObtenerPublicacionOut)
-def crear(body: CrearPublicacionIn, conn=Depends(get_conn)):
-    data = crearPublicacion(body.model_dump(), conn)
+@router.post(
+    "/crear",
+    response_model=ObtenerPublicacionOut,
+    dependencies=[Depends(require_convivencia)],
+)
+def crear(
+    body: CrearPublicacionIn,
+    conn=Depends(get_conn),
+    usuario=Depends(get_current_user_context),
+):
+    datos = body.model_dump()
+    datos["autor_id"] = usuario["id"]
+    data = crearPublicacion(datos, conn)
     if not data:
         raise HTTPException(
             status_code=400,
@@ -57,7 +91,11 @@ def crear(body: CrearPublicacionIn, conn=Depends(get_conn)):
     return data
 
 
-@router.patch("/actualizar/{id}", response_model=ObtenerPublicacionOut)
+@router.patch(
+    "/actualizar/{id}",
+    response_model=ObtenerPublicacionOut,
+    dependencies=[Depends(require_convivencia)],
+)
 def actualizar(id: UUID, body: ActualizarPublicacionIn, conn=Depends(get_conn)):
     data = actualizarPublicacion(id, body.model_dump(exclude_none=True), conn)
     if not data:
@@ -65,7 +103,11 @@ def actualizar(id: UUID, body: ActualizarPublicacionIn, conn=Depends(get_conn)):
     return data
 
 
-@router.patch("/{id}/publicar", response_model=ObtenerPublicacionOut)
+@router.patch(
+    "/{id}/publicar",
+    response_model=ObtenerPublicacionOut,
+    dependencies=[Depends(require_convivencia)],
+)
 def publicar(id: UUID, publicado: bool = Query(True), conn=Depends(get_conn)):
     data = publicarPublicacion(id, publicado, conn)
     if not data:
@@ -73,7 +115,11 @@ def publicar(id: UUID, publicado: bool = Query(True), conn=Depends(get_conn)):
     return data
 
 
-@router.delete("/eliminar/{id}", response_model=str)
+@router.delete(
+    "/eliminar/{id}",
+    response_model=str,
+    dependencies=[Depends(require_convivencia)],
+)
 def eliminar(id: UUID, conn=Depends(get_conn)):
     if not eliminarPublicacion(id, conn):
         raise HTTPException(status_code=404, detail="Publicacion no encontrada")

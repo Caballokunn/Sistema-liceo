@@ -54,10 +54,6 @@ class ResponderSolicitudIn(BaseModel):
             "sin cita."
         ),
     )
-    encargado_id: UUID = Field(
-        ...,
-        description="Usuario que responde; debe pertenecer a Convivencia Escolar.",
-    )
     fecha: Optional[date] = None
     hora_inicio: Optional[time] = None
     duracion_minutos: Optional[int] = Field(None, gt=0, le=480)

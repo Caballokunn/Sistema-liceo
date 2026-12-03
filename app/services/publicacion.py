@@ -130,8 +130,12 @@ def listarPublicaciones(
         params.append(categoria)
     if rol_audiencia_id:
         filtros.append(
-            "EXISTS (SELECT 1 FROM publicacion_audiencias pa "
+            "("
+            "NOT EXISTS (SELECT 1 FROM publicacion_audiencias pa "
+            "WHERE pa.publicacion_id = p.id) "
+            "OR EXISTS (SELECT 1 FROM publicacion_audiencias pa "
             "WHERE pa.publicacion_id = p.id AND pa.rol_objetivo_id = %s)"
+            ")"
         )
         params.append(rol_audiencia_id)
     where_sql = f"WHERE {' AND '.join(filtros)}" if filtros else ""

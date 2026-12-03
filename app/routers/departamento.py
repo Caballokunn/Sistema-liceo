@@ -6,17 +6,26 @@ from app.services.departamento import (
     inicializarDepartamentosBase,
     listarDepartamentos,
 )
+from app.services.permisos import get_current_user_context, require_admin
 
-router = APIRouter(prefix="/departamento", tags=["departamentos"])
+router = APIRouter(
+    prefix="/departamento",
+    tags=["departamentos"],
+    dependencies=[Depends(get_current_user_context)],
+)
 
 
 @router.get("/", response_model=list[DepartamentoOut])
-def listar(conn=Depends(get_conn)):
+def listar(conn=Depends(get_conn), _usuario=Depends(require_admin)):
     return listarDepartamentos(conn)
 
 
 @router.post("/crear", response_model=DepartamentoOut)
-def crear(body: CrearDepartamentoIn, conn=Depends(get_conn)):
+def crear(
+    body: CrearDepartamentoIn,
+    conn=Depends(get_conn),
+    _usuario=Depends(require_admin),
+):
     nuevo = crearDepartamento(body.nombre, conn)
     if not nuevo:
         raise HTTPException(
@@ -27,6 +36,6 @@ def crear(body: CrearDepartamentoIn, conn=Depends(get_conn)):
 
 
 @router.post("/seed", response_model=list[DepartamentoOut])
-def poblar_base(conn=Depends(get_conn)):
+def poblar_base(conn=Depends(get_conn), _usuario=Depends(require_admin)):
     """Inserta los 5 departamentos institucionales definidos en el ERS."""
     return inicializarDepartamentosBase(conn)
