@@ -1,11 +1,16 @@
+import logging
+import time
+from itertools import zip_longest
 from uuid import UUID
 
 import app.database as db
 import app.services.llm as llm
 import app.services.reporte as reporte_svc
 import app.services.seguridad as seguridad
-from app.services.embeddings import embed_query
+from app.services.embeddings import embed_queries
 from app.schemas.consulta import MensajeOut, Fuente
+
+log = logging.getLogger("consulta")
 
 
 class LLMNoDisponible(RuntimeError):
@@ -17,7 +22,43 @@ class ConsultaNoEncontrada(LookupError):
 
 
 # Cantidad de turnos previos que se envían al modelo como contexto de la conversación.
-MAX_HISTORIAL = 10
+MAX_HISTORIAL = 3
+
+
+def _articulosDelTema(det, historial: list[dict] | None) -> list[int]:
+    """Artículos del protocolo; si el mensaje es un seguimiento, hereda los del tema anterior.
+
+    Solo afecta la búsqueda: la gravedad mínima y el aviso se calculan con el mensaje actual.
+    """
+    if det.articulos:
+        return det.articulos[:2]
+    for turno in reversed(historial or []):
+        previos = seguridad.detectar(turno["mensaje"] or "").articulos
+        if previos:
+            return previos[:2]
+    return []
+
+
+def _buscarContexto(pregunta: str, historial: list[dict] | None, k: int,
+                    version: str | None) -> list[dict]:
+    """Busca con la pregunta sola y, si hay historial, también junto a los mensajes anteriores.
+
+    Así "¿y qué sanción tiene eso?" encuentra los artículos del tema que se venía hablando.
+    """
+    textos = [pregunta]
+    previos = [t["mensaje"][:300] for t in (historial or [])[-2:] if t.get("mensaje")]
+    if previos:
+        textos.append("\n".join(previos + [pregunta]))
+
+    resultados = [db.buscar(t, v, k, version) for t, v in zip(textos, embed_queries(textos))]
+
+    # Intercala ambas listas sin repetir, para cubrir seguimientos y cambios de tema.
+    unicos: dict[int, dict] = {}
+    for grupo in zip_longest(*resultados):
+        for c in grupo:
+            if c is not None:
+                unicos.setdefault(c["id"], c)
+    return list(unicos.values())[:k]
 
 
 def enviarMensaje(pregunta: str, perfil: str = "estudiante", version: str | None = None,
@@ -25,8 +66,14 @@ def enviarMensaje(pregunta: str, perfil: str = "estudiante", version: str | None
     det = seguridad.detectar(pregunta)
 
     # Artículo 30° (criterios de gravedad) y protocolo del tema detectado: se fuerzan, no dependen de la búsqueda.
-    forzados = db.buscar_articulos([30] + det.articulos[:2], por_articulo=1, version=version)
-    encontrados = db.buscar(pregunta, embed_query(pregunta), k, version)
+    inicio = time.perf_counter()
+    criterios = [{**c, "completo": True}
+                 for c in db.buscar_articulos([30], por_articulo=1, version=version)]
+    articulos = _articulosDelTema(det, historial)
+    protocolos = db.buscar_articulos(articulos, por_articulo=1, version=version) if articulos else []
+    forzados = criterios + protocolos
+    encontrados = _buscarContexto(pregunta, historial, k, version)
+    log.info("Búsqueda: %.2fs", time.perf_counter() - inicio)
     vistos: set[int] = set()
     chunks = []
     for c in forzados + encontrados:
@@ -196,6 +243,7 @@ def crearConsultaConMensaje(
 ) -> MensajeOut:
     """Crea una sesión de consulta (autenticada o anónima) y guarda el primer turno."""
     usuario_id, rol_id = _resolverSesion(usuario_id, perfil, conn)
+    conn.commit()  # no dejar una transacción abierta mientras responde el modelo
     resultado = enviarMensaje(mensaje, perfil, version, k)
 
     try:
@@ -231,6 +279,7 @@ def continuarConsulta(
     """Continúa una sesión existente usando los últimos mensajes como contexto."""
     verificarConsulta(consulta_id, usuario_id, conn)
     historial = obtenerHistorial(consulta_id, conn)
+    conn.commit()  # no dejar una transacción abierta mientras responde el modelo
     resultado = enviarMensaje(mensaje, perfil, version, k, historial)
 
     try:
@@ -269,4 +318,3 @@ def obtenerConsultaPorId(id: UUID, conn, usuario_id: UUID | None = None):
     if data["user_id"] is not None and data["user_id"] != usuario_id:
         return None
     return data
-

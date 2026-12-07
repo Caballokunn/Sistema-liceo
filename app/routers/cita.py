@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.database import get_conn
 from app.schemas.cita import (
     ActualizarCitaIn,
+    ConfirmarAsistenciaIn,
     CrearCitaIn,
     EstadoCita,
     ObtenerCitaOut,
@@ -14,6 +15,7 @@ from app.schemas.cita import (
 from app.schemas.solicitud_agendamiento import ReagendarCitaOut
 from app.services.cita import (
     actualizarCita,
+    confirmarAsistencia,
     crearCita,
     eliminarCita,
     listarCitas,
@@ -89,6 +91,29 @@ def obtener(
         data["solicitante_id"],
         personal=("convivencia",),
     )
+    return data
+
+
+@router.patch("/{id}/mi-asistencia", response_model=ObtenerCitaOut)
+def confirmar_mi_asistencia(
+    id: int,
+    body: ConfirmarAsistenciaIn,
+    conn=Depends(get_conn),
+    usuario=Depends(get_current_user_context),
+):
+    """Confirma o retira la asistencia del usuario autenticado.
+
+    Reutiliza `cita_participantes.asiste`. El usuario debe ser participante
+    de la cita o su solicitante, y la cita debe estar `programada`.
+    """
+    data, error = confirmarAsistencia(id, usuario["id"], body.asiste, conn)
+    if not data:
+        status_code = (
+            404
+            if error in {"Cita no encontrada", "No eres participante de esta cita"}
+            else 400
+        )
+        raise HTTPException(status_code=status_code, detail=error)
     return data
 
 

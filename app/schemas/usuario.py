@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from datetime import date
+from datetime import date, datetime
 from uuid import UUID
 
 class ObtenerUsuarioOut(BaseModel):
@@ -56,3 +56,25 @@ class LoginIn(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class SolicitarAccesoDelegadoIn(BaseModel):
+    correo: str = Field(
+        ...,
+        min_length=3,
+        max_length=150,
+        description="Correo del apoderado registrado para el estudiante.",
+    )
+
+
+class AccesoDelegadoOut(BaseModel):
+    mensaje: str
+    expira_en: datetime
+    token_type: str = "bearer"
+    access_token: str | None = Field(
+        None,
+        description=(
+            "Token delegado. Solo se devuelve en modo demostración; en "
+            "producción se envía únicamente al correo del apoderado."
+        ),
+    )

@@ -31,6 +31,15 @@ JWT_SECRET = _req("JWT_SECRET")
 JWT_ALGORITHM = os.environ.get("JWT_ALGORITHM", "HS256")
 JWT_EXPIRATION_MINUTES = int(os.environ.get("JWT_EXPIRATION_MINUTES", "60"))
 
+# --- Acceso delegado (apoderado solicitado desde el portal del estudiante) ---
+# Vigencia del token temporal que representa al apoderado.
+DELEGATED_TOKEN_MINUTES = int(os.environ.get("DELEGATED_TOKEN_MINUTES", "15"))
+# Modo demostración: devuelve el token en la respuesta en lugar de enviarlo
+# por correo. En producción debe ser false y entregarse solo por email.
+EXPOSE_DELEGATED_TOKEN = os.environ.get(
+    "EXPOSE_DELEGATED_TOKEN", "true"
+).strip().lower() in {"1", "true", "yes", "si", "sí"}
+
 # --- Embeddings (locales, gratis) ---
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "intfloat/multilingual-e5-small")  # 384 dims
 

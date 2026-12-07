@@ -28,10 +28,12 @@ class CrearSolicitudIn(BaseModel):
     gravedad: Optional[str] = Field(None, max_length=20)
     modalidad: Optional[str] = Field(None, max_length=20)
     estado: Literal["no_publicada", "pendiente"] = Field(
-        default="no_publicada",
+        default="pendiente",
         description=(
-            "Una solicitud 'no_publicada' queda oculta en el listado general y "
-            "puede editarse antes de confirmarla; luego se publica."
+            "Por defecto la solicitud se publica de inmediato en estado "
+            "'pendiente'. El chat puede enviar 'no_publicada' para crear un "
+            "borrador preliminar que queda oculto y se confirma después con "
+            "POST /solicitudes-agendamiento/{id}/publicar."
         ),
     )
 
@@ -78,6 +80,15 @@ class ObtenerSolicitudOut(BaseModel):
     id: UUID
     solicitante_id: UUID
     solicitante_nombre: Optional[str] = None
+    solicitante_rut: Optional[str] = None
+    solicitante_rol: Optional[str] = None
+    solicitante_categoria: Optional[str] = Field(
+        None,
+        description=(
+            "Categoría derivada del solicitante (apoderado, estudiante, etc.), "
+            "para presentar la solicitud como un justificativo."
+        ),
+    )
     tipo_solicitud: str
     solicitud_inicial: Optional[UUID] = None
     motivo_detallado: Optional[str] = None
@@ -86,6 +97,20 @@ class ObtenerSolicitudOut(BaseModel):
     modalidad: Optional[str] = None
     fecha_creacion: datetime
     citas: list[ObtenerCitaOut] = []
+
+
+class ComprobanteSolicitudOut(BaseModel):
+    """Comprobante que recibe el solicitante al crear una solicitud."""
+
+    id: UUID
+    fecha_creacion: datetime
+    estado: EstadoSolicitud
+
+
+class CrearSolicitudOut(BaseModel):
+    mensaje: str
+    comprobante: ComprobanteSolicitudOut
+    solicitud: ObtenerSolicitudOut
 
 
 class ResponderSolicitudOut(BaseModel):

@@ -1,12 +1,17 @@
 import json
 import logging
 import os
+import time
 
 import httpx
 
 import app.config as config
 
 log = logging.getLogger("llm")
+_client = httpx.Client()
+
+LLM_MAX_CONTEXT_CHARS = 6000
+LLM_MAX_BLOCK_CHARS = 2000
 
 SYSTEM_PROMPT = """Eres un asistente cordial del colegio que orienta a estudiantes y apoderados sobre el reglamento interno.
 
@@ -14,7 +19,7 @@ Cómo responder:
 - Habla de forma natural y cercana, como en una conversación real: frases claras y completas, sin sonar a formulario ni repetir la pregunta del usuario.
 - Ve directo al punto. Si la duda es simple, responde breve; si es compleja, amplía solo lo necesario.
 - Empieza por la respuesta, no por fórmulas rígidas como "Según el reglamento...". Puedes variar la forma de empezar.
-- No menciones que recibiste extractos, instrucciones o historial, ni que eres una IA. No uses etiquetas como "Usuario:" o "Asistente:".
+- No menciones que recibiste extractos, instrucciones o historial.
 - Si el usuario solo saluda, agradece o hace una pregunta de seguimiento, responde con naturalidad y mantén la conversación.
 
 Conocimiento y seguridad:
@@ -67,14 +72,16 @@ def build_historial(historial: list[dict] | None) -> str:
     """Últimos turnos de la conversación (cronológicos), recortados para no exceder el tope de caracteres."""
     if not historial:
         return ""
-    limite = int(os.environ.get("LLM_MAX_HISTORY_CHARS", "2500"))
+    limite = int(os.environ.get("LLM_MAX_HISTORY_CHARS", "3000"))
     bloques, usados = [], 0
-    for turno in reversed(historial):  # del más reciente al más antiguo
+    for i, turno in enumerate(reversed(historial)):  # del más reciente al más antiguo
+        # El último turno va casi completo; los anteriores, resumidos por recorte.
+        max_msg, max_resp = (400, 900) if i == 0 else (200, 250)
         partes = []
         if turno.get("mensaje"):
-            partes.append("Usuario: " + turno["mensaje"][:400])
+            partes.append("Usuario: " + turno["mensaje"][:max_msg])
         if turno.get("respuesta"):
-            partes.append("Asistente: " + turno["respuesta"][:500])
+            partes.append("Asistente: " + turno["respuesta"][:max_resp])
         bloque = "\n".join(partes)
         if not bloque or usados + len(bloque) > limite:
             break
@@ -87,14 +94,15 @@ def build_historial(historial: list[dict] | None) -> str:
 
 def build_user_prompt(pregunta: str, chunks: list[dict], perfil: str = "estudiante",
                       historial: list[dict] | None = None) -> str:
-    # Tope de contexto: los planes gratuitos limitan el tamaño de la petición y los tokens por minuto.
-    # ~4 caracteres por token en español; 6000 caracteres son unos 1500-2000 tokens.
-    # Súbelo (LLM_MAX_CONTEXT_CHARS en .env) si tu proveedor lo permite.
-    limite = int(os.environ.get("LLM_MAX_CONTEXT_CHARS", "6000"))
+    limite = LLM_MAX_CONTEXT_CHARS
+    max_bloque = LLM_MAX_BLOCK_CHARS
     partes, usados = [], 0
     for c in chunks:  # ya vienen ordenados por relevancia
         cabecera = " | ".join(x for x in (c.get("capitulo"), c.get("articulo")) if x)
         bloque = f"[{cabecera}]\n{c['contenido']}"
+        # Evita que un artículo largo deje fuera a los demás ("completo" no se recorta aquí).
+        if not c.get("completo") and len(bloque) > max_bloque:
+            bloque = bloque[:max_bloque].rstrip() + " [...]"
         restante = limite - usados
         if restante < 300:  # no queda espacio útil
             break
@@ -112,12 +120,14 @@ def build_user_prompt(pregunta: str, chunks: list[dict], perfil: str = "estudian
 def _openai(system: str, user: str) -> str:
     if not (config.LLM_API_KEY and config.LLM_MODEL):
         raise RuntimeError("LLM_API_KEY / LLM_MODEL no configurados")
-    r = httpx.post(
+    inicio = time.perf_counter()
+    r = _client.post(
         config.LLM_BASE_URL.rstrip("/") + "/chat/completions",
         headers={"Authorization": f"Bearer {config.LLM_API_KEY}"},
         json={
             "model": config.LLM_MODEL,
             "temperature": 0.1,
+            "max_tokens": int(os.environ.get("LLM_MAX_TOKENS", "1000")),
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -125,6 +135,7 @@ def _openai(system: str, user: str) -> str:
         },
         timeout=config.LLM_TIMEOUT,
     )
+    log.info("LLM: %.2fs (HTTP %s)", time.perf_counter() - inicio, r.status_code)
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"]
 

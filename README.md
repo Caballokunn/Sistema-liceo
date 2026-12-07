@@ -48,6 +48,55 @@ Enviar el token en las rutas protegidas:
 Authorization: Bearer <access_token>
 ```
 
+### Acceso delegado del apoderado (modo demostración)
+
+Desde la sesión del **estudiante** se puede solicitar un token temporal para
+su apoderado. El correo se valida contra el registro oficial
+(`estudiante_detalles.apoderado_id`).
+
+```http
+POST /auth/delegado/solicitar
+Authorization: Bearer <token del estudiante>
+Content-Type: application/json
+
+{
+  "correo": "apoderado@liceo.cl"
+}
+```
+
+La respuesta incluye `expira_en` y, en modo demostración, `access_token`:
+
+```json
+{
+  "mensaje": "Token delegado generado. En producción se enviaría únicamente al correo del apoderado.",
+  "expira_en": "2026-12-06T22:15:00+00:00",
+  "token_type": "bearer",
+  "access_token": "..."
+}
+```
+
+Ese token tiene como `sub` al **apoderado** y el claim `delegado_para` con el
+estudiante, por lo que se usa como cualquier sesión suya:
+
+```http
+Authorization: Bearer <access_token delegado>
+```
+
+- Vigencia: `DELEGATED_TOKEN_MINUTES` (15 por defecto).
+- `EXPOSE_DELEGATED_TOKEN=true` devuelve el token en la respuesta **solo para
+  la demostración**. En producción debe ser `false` y el token enviarse
+  únicamente por correo.
+- Si se usa `EXPOSE_DELEGATED_TOKEN=false`, el token **sí queda registrado en el
+  log del servidor** (`WARNING: Acceso delegado generado... token=...`) para
+  poder demostrar el flujo sin exponerlo en la respuesta HTTP. El estudiante
+  que consume la API no lo recibe.
+- El envío real de correos **no está implementado**: las notificaciones solo se
+  guardan en la tabla `notificaciones`. Por eso este flujo se apoya en el modo
+  demostración.
+- El token representa al apoderado, no al estudiante. Si se necesita operar
+  sobre recursos creados por el estudiante, se requiere además una autorización
+  delegada a nivel de recurso.
+
 ### Crear una cuenta Administradora
 
 La API exige una cuenta Administradora para gestionar usuarios, roles y
@@ -161,11 +210,16 @@ responde solicitudes y administra las citas.
 - **Solicitud:** `no_publicada`, `pendiente`, `aprobada`, `rechazada`, `modificada`.
 - **Cita:** `programada`, `completada`, `cancelada`, `reagendada`.
 
-Una solicitud `no_publicada` es un borrador: queda oculta del listado general,
-puede editarse y luego se publica con `POST /solicitudes-agendamiento/{id}/publicar`.
-Esto permite que el chat precargue datos y el usuario los confirme antes de que
-la solicitud sea visible. El listado solo incluye borradores con
-`?incluir_no_publicadas=true`.
+Por defecto una solicitud se crea directamente en estado `pendiente` y notifica
+a Convivencia. Una solicitud `no_publicada` es un borrador preliminar: queda
+oculta del listado general, puede editarse y luego se publica con
+`POST /solicitudes-agendamiento/{id}/publicar`. Esto permite que el chat
+precargue datos y el usuario los confirme antes de que la solicitud sea visible.
+El listado solo incluye borradores con `?incluir_no_publicadas=true`.
+
+La respuesta de `POST /solicitudes-agendamiento/crear` incluye un `comprobante`
+con `id`, `fecha_creacion` y `estado`, además de la solicitud completa como
+justificativo (con RUT, nombre, rol y categoría del solicitante).
 
 ### Disponibilidad de horarios
 
@@ -183,12 +237,40 @@ la solicitud sea visible. El listado solo incluye borradores con
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | `GET` | `/solicitudes-agendamiento/` | Lista solicitudes. Filtros: `estado`, `solicitante_id`, `incluir_no_publicadas`. |
-| `POST` | `/solicitudes-agendamiento/crear` | Crea una solicitud (por defecto `no_publicada`; también acepta `pendiente`). |
+| `POST` | `/solicitudes-agendamiento/crear` | Crea una solicitud en `pendiente` y devuelve un comprobante (`id`, `fecha_creacion`, `estado`). El chat puede enviar `estado=no_publicada` para un borrador. |
 | `GET` | `/solicitudes-agendamiento/{id}` | Obtiene una solicitud con sus citas. |
 | `PATCH` | `/solicitudes-agendamiento/actualizar/{id}` | Edita una solicitud `no_publicada`. |
 | `POST` | `/solicitudes-agendamiento/{id}/publicar` | Pasa la solicitud a `pendiente`. |
 | `POST` | `/solicitudes-agendamiento/{id}/responder` | Convivencia aprueba, modifica o rechaza. El encargado se toma de la sesión. |
 | `DELETE` | `/solicitudes-agendamiento/eliminar/{id}` | Elimina la solicitud y sus citas en cascada. |
+
+Ejemplo de respuesta al crear una solicitud; el `comprobante` entrega los datos
+mínimos y `solicitud` funciona como justificativo con los datos del solicitante:
+
+```json
+{
+  "mensaje": "Solicitud de agendamiento creada exitosamente",
+  "comprobante": {
+    "id": "3f1c9e2a-....",
+    "fecha_creacion": "2026-12-06T10:30:00",
+    "estado": "pendiente"
+  },
+  "solicitud": {
+    "id": "3f1c9e2a-....",
+    "solicitante_id": "8a2d...",
+    "solicitante_nombre": "Ana Pérez",
+    "solicitante_rut": "12.345.678-9",
+    "solicitante_rol": "Apoderado",
+    "solicitante_categoria": "apoderado",
+    "tipo_solicitud": "cita_justificada",
+    "motivo_detallado": "Solicito reunion por inasistencias justificadas.",
+    "estado": "pendiente",
+    "modalidad": "presencial",
+    "fecha_creacion": "2026-12-06T10:30:00",
+    "citas": []
+  }
+}
+```
 
 Para responder se envía `decision` y, al aprobar o modificar, el día, la hora y
 la duración:
@@ -224,6 +306,7 @@ que en `POST /citas/crear`.
 | `POST` | `/citas/crear` | Crea una cita indicando `solicitud_id`. |
 | `GET` | `/citas/{id}` | Obtiene una cita con sus participantes. |
 | `PATCH` | `/citas/actualizar/{id}` | Edita la cita y/o reemplaza sus participantes. |
+| `PATCH` | `/citas/{id}/mi-asistencia` | El usuario autenticado confirma (`true`) o retira (`false`) su propia asistencia; usa `cita_participantes.asiste`. |
 | `POST` | `/citas/{id}/reagendar` | Marca la cita como `reagendada` y crea una nueva solicitud enlazada con `solicitud_inicial`. |
 | `POST` | `/citas/{id}/cancelar` | Cancela una cita programada del solicitante autenticado. |
 | `DELETE` | `/citas/eliminar/{id}` | Elimina la cita; la solicitud se conserva. |

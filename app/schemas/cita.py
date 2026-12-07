@@ -19,7 +19,23 @@ def _validarRangoHoras(hora_inicio: datetime, hora_fin: datetime) -> None:
 class ParticipanteCitaIn(BaseModel):
     usuario_id: UUID
     rol_en_cita: Optional[str] = Field(None, max_length=50)
-    asiste: bool = False
+    asiste: Optional[bool] = Field(
+        None,
+        description=(
+            "Asistencia confirmada por el participante. Si se omite al "
+            "actualizar la cita, se conserva el valor existente."
+        ),
+    )
+
+
+class ConfirmarAsistenciaIn(BaseModel):
+    asiste: bool = Field(
+        True,
+        description=(
+            "true confirma la asistencia del usuario autenticado; false la "
+            "retira."
+        ),
+    )
 
 
 class ParticipanteCitaOut(BaseModel):

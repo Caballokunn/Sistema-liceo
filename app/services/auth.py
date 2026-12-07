@@ -31,6 +31,48 @@ def crear_access_token(usuario_id: str, rol: str) -> str:
     return jwt.encode(payload, config.JWT_SECRET, algorithm=config.JWT_ALGORITHM)
 
 
+def crear_token_delegado(
+    apoderado_id: str,
+    rol: str,
+    estudiante_id: str,
+    expiracion_minutos: int | None = None,
+) -> tuple[str, datetime]:
+    """Genera un JWT temporal que representa al apoderado.
+
+    El `sub` es el apoderado, por lo que el resto de endpoints lo tratan como
+    su propia sesión. `delegado_para` deja registro del estudiante desde cuyo
+    portal se solicitó el acceso.
+    """
+    minutos = expiracion_minutos or config.DELEGATED_TOKEN_MINUTES
+    expires = datetime.now(timezone.utc) + timedelta(minutes=minutos)
+    payload = {
+        "sub": str(apoderado_id),
+        "rol": rol,
+        "tipo": "delegado",
+        "delegado_para": str(estudiante_id),
+        "exp": expires,
+        "iat": datetime.now(timezone.utc),
+    }
+    token = jwt.encode(payload, config.JWT_SECRET, algorithm=config.JWT_ALGORITHM)
+    return token, expires
+
+
+def obtenerApoderadoDeEstudiante(estudiante_id, conn) -> dict | None:
+    """Devuelve el apoderado oficial registrado para un estudiante."""
+    return conn.execute(
+        """
+        SELECT ed.apoderado_id,
+               u.correo AS apoderado_correo,
+               r.nombre AS apoderado_rol
+        FROM estudiante_detalles ed
+        JOIN usuarios u ON u.id = ed.apoderado_id
+        JOIN roles r ON r.id = u.rol_id
+        WHERE ed.id = %s
+        """,
+        (estudiante_id,),
+    ).fetchone()
+
+
 def autenticar(correo: str, contrasena: str, conn) -> dict | None:
     usuario = conn.execute(
         """SELECT u.id, u.contrasenia, r.nombre AS rol

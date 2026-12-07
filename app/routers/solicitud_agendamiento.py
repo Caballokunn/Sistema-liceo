@@ -7,6 +7,7 @@ from app.database import get_conn
 from app.schemas.solicitud_agendamiento import (
     ActualizarSolicitudIn,
     CrearSolicitudIn,
+    CrearSolicitudOut,
     EstadoSolicitud,
     ObtenerSolicitudOut,
     ResponderSolicitudIn,
@@ -59,12 +60,18 @@ def listar(
     )
 
 
-@router.post("/crear", response_model=ObtenerSolicitudOut)
+@router.post("/crear", response_model=CrearSolicitudOut)
 def crear(
     solicitud: CrearSolicitudIn,
     conn=Depends(get_conn),
     usuario=Depends(get_current_user_context),
 ):
+    """Crea una solicitud y devuelve un comprobante con id, fecha y estado.
+
+    Por defecto la solicitud queda en estado 'pendiente' y notifica a
+    Convivencia. El chat puede enviar `estado='no_publicada'` para guardar un
+    borrador preliminar que luego se confirma con `/publicar`.
+    """
     if usuario["categoria"] not in {"apoderado", "estudiante"}:
         raise HTTPException(status_code=403, detail="No tienes permisos para crear solicitudes")
     datos = solicitud.model_dump()
@@ -75,7 +82,25 @@ def crear(
             status_code=400,
             detail="Error al crear la solicitud. Verifica que el solicitante exista.",
         )
-    return nueva
+
+    if nueva["estado"] == "no_publicada":
+        mensaje = (
+            "Borrador de solicitud creado. Confírmalo con "
+            f"POST /solicitudes-agendamiento/{nueva['id']}/publicar "
+            "para que Convivencia lo reciba."
+        )
+    else:
+        mensaje = "Solicitud de agendamiento creada exitosamente"
+
+    return {
+        "mensaje": mensaje,
+        "comprobante": {
+            "id": nueva["id"],
+            "fecha_creacion": nueva["fecha_creacion"],
+            "estado": nueva["estado"],
+        },
+        "solicitud": nueva,
+    }
 
 
 @router.get("/{id}", response_model=ObtenerSolicitudOut)

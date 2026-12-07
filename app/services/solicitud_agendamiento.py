@@ -15,12 +15,16 @@ from app.services.notificacion import (
     obtenerUsuariosConvivencia,
     obtenerUsuariosPorIds,
 )
+from app.services.permisos import clasificarUsuario
 
 
 COLUMNAS_SOLICITUD = """
     s.id,
     s.solicitante_id,
     CONCAT_WS(' ', su.nombre, su.apellido1) AS solicitante_nombre,
+    su.rut AS solicitante_rut,
+    r.nombre AS solicitante_rol,
+    d.nombre AS solicitante_departamento,
     s.tipo_solicitud,
     s.solicitud_inicial,
     s.motivo_detallado,
@@ -67,10 +71,44 @@ CAMPOS_EDITABLES_SOLICITUD = {
 }
 
 
+def _conCategoria(fila: dict | None) -> dict | None:
+    """Agrega la categoría derivada del solicitante (apoderado, estudiante, ...)."""
+    if fila:
+        fila["solicitante_categoria"] = clasificarUsuario(
+            {
+                "rol": fila.get("solicitante_rol"),
+                "departamento": fila.get("solicitante_departamento"),
+            }
+        )
+    return fila
+
+
+def _notificarConvivencia(solicitud: dict, conn: Connection) -> None:
+    """Avisa a Convivencia que existe una solicitud pendiente por revisar."""
+    destinatarios = [
+        usuario
+        for usuario in obtenerUsuariosConvivencia(conn)
+        if usuario["id"] != solicitud["solicitante_id"]
+    ]
+    notificarUsuarios(
+        destinatarios,
+        tipo_notificacion="solicitud_agendamiento",
+        titulo="Nueva solicitud de agendamiento",
+        mensaje=(
+            f"{solicitud['solicitante_nombre'] or 'Un usuario'} generó "
+            f"una solicitud de tipo '{solicitud['tipo_solicitud']}'. "
+            "Ingresa al sistema para revisarla y agendar la cita."
+        ),
+        conn=conn,
+    )
+
+
 def insertarSolicitud(cur, datos: dict) -> UUID | None:
     """Inserta una solicitud usando un cursor ya abierto (sin hacer commit).
 
-    Se usa desde el endpoint de solicitudes y al reagendar una cita.
+    Se usa desde el endpoint de solicitudes y al reagendar una cita. Por
+    defecto la solicitud queda 'pendiente'; el chat debe enviar
+    'no_publicada' para guardar un borrador preliminar.
     """
     cur.execute(
         """
@@ -87,7 +125,7 @@ def insertarSolicitud(cur, datos: dict) -> UUID | None:
             datos.get("solicitud_inicial"),
             datos.get("motivo_detallado"),
             datos.get("gravedad"),
-            datos.get("estado") or "no_publicada",
+            datos.get("estado") or "pendiente",
             datos.get("modalidad"),
         ),
     )
@@ -104,7 +142,10 @@ def crearSolicitud(datos: dict, conn: Connection) -> dict | None:
         conn.rollback()
         return None
 
-    return obtenerSolicitudPorId(solicitud_id, conn) if solicitud_id else None
+    solicitud = obtenerSolicitudPorId(solicitud_id, conn) if solicitud_id else None
+    if solicitud and solicitud["estado"] == "pendiente":
+        _notificarConvivencia(solicitud, conn)
+    return solicitud
 
 
 def listarSolicitudes(
@@ -135,12 +176,14 @@ def listarSolicitudes(
             SELECT {COLUMNAS_SOLICITUD}
             FROM solicitudes_agendamiento s
             JOIN usuarios su ON su.id = s.solicitante_id
+            JOIN roles r ON r.id = su.rol_id
+            LEFT JOIN departamentos d ON d.id = su.departamento_id
             {where_sql}
             ORDER BY s.fecha_creacion DESC, s.id DESC
             """,
             params,
         )
-        return cur.fetchall()
+        return [_conCategoria(fila) for fila in cur.fetchall()]
 
 
 def obtenerSolicitudPorId(solicitud_id: UUID, conn: Connection) -> dict | None:
@@ -150,11 +193,13 @@ def obtenerSolicitudPorId(solicitud_id: UUID, conn: Connection) -> dict | None:
             SELECT {COLUMNAS_SOLICITUD}
             FROM solicitudes_agendamiento s
             JOIN usuarios su ON su.id = s.solicitante_id
+            JOIN roles r ON r.id = su.rol_id
+            LEFT JOIN departamentos d ON d.id = su.departamento_id
             WHERE s.id = %s
             """,
             (solicitud_id,),
         )
-        return cur.fetchone()
+        return _conCategoria(cur.fetchone())
 
 
 def actualizarSolicitud(
@@ -240,22 +285,7 @@ def publicarSolicitud(
 
     solicitud = obtenerSolicitudPorId(solicitud_id, conn)
     if solicitud:
-        destinatarios = [
-            usuario
-            for usuario in obtenerUsuariosConvivencia(conn)
-            if usuario["id"] != solicitud["solicitante_id"]
-        ]
-        notificarUsuarios(
-            destinatarios,
-            tipo_notificacion="solicitud_agendamiento",
-            titulo="Nueva solicitud de agendamiento",
-            mensaje=(
-                f"{solicitud['solicitante_nombre'] or 'Un usuario'} publicó "
-                f"una solicitud de tipo '{solicitud['tipo_solicitud']}'. "
-                "Ingresa al sistema para revisarla y agendar la cita."
-            ),
-            conn=conn,
-        )
+        _notificarConvivencia(solicitud, conn)
 
     return solicitud, ""
 

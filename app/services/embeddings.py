@@ -21,6 +21,18 @@ def embed_passages(texts: list[str]) -> list[list[float]]:
     return vectors.tolist()
 
 
+def embed_queries(texts: list[str]) -> list[list[float]]:
+    """Vectoriza varias consultas en una sola pasada del modelo."""
+    vectors = _model().encode(
+        [f"query: {t}" for t in texts], normalize_embeddings=True, show_progress_bar=False
+    )
+    return vectors.tolist()
+
+
 def embed_query(text: str) -> list[float]:
-    vector = _model().encode([f"query: {text}"], normalize_embeddings=True, show_progress_bar=False)[0]
-    return vector.tolist()
+    return embed_queries([text])[0]
+
+
+def warmup() -> None:
+    """Carga el modelo al arrancar, para que no la pague el primer usuario."""
+    embed_query("hola")

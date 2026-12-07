@@ -124,22 +124,43 @@ def validarDisponibilidad(
 
 
 def _insertarParticipantes(cur, cita_id: int, participantes: list[dict] | None) -> None:
-    cur.execute("DELETE FROM cita_participantes WHERE cita_id = %s", (cita_id,))
-    for participante in participantes or []:
+    """Sincroniza los participantes conservando la asistencia ya confirmada.
+
+    Solo se eliminan los participantes que ya no vienen en la lista. Si
+    `asiste` llega como None se mantiene el valor existente (o false en un
+    participante nuevo).
+    """
+    participantes = participantes or []
+    ids = [participante["usuario_id"] for participante in participantes]
+
+    if ids:
+        cur.execute(
+            """
+            DELETE FROM cita_participantes
+            WHERE cita_id = %s AND usuario_id <> ALL(%s)
+            """,
+            (cita_id, ids),
+        )
+    else:
+        cur.execute("DELETE FROM cita_participantes WHERE cita_id = %s", (cita_id,))
+
+    for participante in participantes:
+        asiste = participante.get("asiste")
         cur.execute(
             """
             INSERT INTO cita_participantes (cita_id, usuario_id, rol_en_cita, asiste)
-            VALUES (%s, %s, %s, %s)
+            VALUES (%s, %s, %s, COALESCE(%s, false))
             ON CONFLICT (cita_id, usuario_id)
             DO UPDATE SET
                 rol_en_cita = EXCLUDED.rol_en_cita,
-                asiste = EXCLUDED.asiste
+                asiste = COALESCE(%s, cita_participantes.asiste)
             """,
             (
                 cita_id,
                 participante["usuario_id"],
                 participante.get("rol_en_cita"),
-                participante.get("asiste", False),
+                asiste,
+                asiste,
             ),
         )
 
@@ -353,6 +374,74 @@ def actualizarCita(
     except Exception:
         conn.rollback()
         return None, "Error al actualizar la cita"
+
+    cita = obtenerCitaPorId(cita_id, conn)
+    if not cita:
+        return None, "Cita no encontrada"
+    return cita, ""
+
+
+def confirmarAsistencia(
+    cita_id: int,
+    usuario_id: UUID,
+    asiste: bool,
+    conn: Connection,
+) -> tuple[dict | None, str]:
+    """Confirma o retira la asistencia del usuario autenticado a una cita.
+
+    El usuario debe ser participante de la cita o su solicitante. Solo se
+    admiten citas en estado 'programada'.
+    """
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT c.estado, s.solicitante_id
+                FROM citas c
+                JOIN solicitudes_agendamiento s ON s.id = c.solicitud_id
+                WHERE c.id = %s
+                """,
+                (cita_id,),
+            )
+            cita = cur.fetchone()
+            if not cita:
+                conn.rollback()
+                return None, "Cita no encontrada"
+            if cita["estado"] != "programada":
+                conn.rollback()
+                return None, "Solo se puede confirmar asistencia de citas programadas"
+
+            cur.execute(
+                """
+                UPDATE cita_participantes
+                SET asiste = %s
+                WHERE cita_id = %s AND usuario_id = %s
+                RETURNING cita_id
+                """,
+                (asiste, cita_id, usuario_id),
+            )
+            actualizado = cur.fetchone()
+
+            if not actualizado:
+                if cita["solicitante_id"] != usuario_id:
+                    conn.rollback()
+                    return None, "No eres participante de esta cita"
+
+                # El solicitante puede confirmar aunque no tenga fila propia.
+                cur.execute(
+                    """
+                    INSERT INTO cita_participantes (
+                        cita_id, usuario_id, rol_en_cita, asiste
+                    )
+                    VALUES (%s, %s, 'solicitante', %s)
+                    """,
+                    (cita_id, usuario_id, asiste),
+                )
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        return None, "Error al confirmar la asistencia"
 
     cita = obtenerCitaPorId(cita_id, conn)
     if not cita:

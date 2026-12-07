@@ -51,6 +51,7 @@ def obtenerUsuarioPorId(id: str, conn):
         print("Error al obtener usuario por ID:", e)
         return None
 
+
 def crearUsuario(usuario: dict, conn):
     try:
         password_hash = bcrypt.hashpw(
@@ -71,6 +72,7 @@ def crearUsuario(usuario: dict, conn):
         print("Error al crear usuario:", e)
         conn.rollback()
         return None
+
 
 def actualizarUsuario(id: str, usuario: dict, conn):
     try:
@@ -103,6 +105,7 @@ def actualizarUsuario(id: str, usuario: dict, conn):
     except Exception:
         conn.rollback()
         return None
+
 
 def eliminarUsuario(id: str, conn):
     try:

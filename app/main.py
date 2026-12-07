@@ -15,9 +15,11 @@ from app.routers import (
     solicitud_agendamiento,
     usuario,
 )
+from app.services import embeddings
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    embeddings.warmup()
     pool.open()
     yield
     pool.close()
