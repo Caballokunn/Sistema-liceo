@@ -122,7 +122,8 @@ logs; sin token, la consulta es anónima. `/consultas/health` permanece pública
 Las rutas de gestión requieren autenticación. Los permisos se determinan con el
 rol y departamento vigentes en la base de datos:
 
-- **Administración:** gestiona usuarios, roles, departamentos y cursos.
+- **Administración:** gestiona usuarios, roles, departamentos, cursos y
+  publicaciones.
 - **Convivencia Escolar:** gestiona casos, reportes, solicitudes, citas,
   publicaciones y notificaciones. La agenda solo permite consultar la agenda
   del usuario autenticado.
@@ -162,8 +163,8 @@ operaciones:
 Las notificaciones se guardan con estado `pendiente` y quedan disponibles en
 `GET /notificaciones/`.
 
-Convivencia gestiona publicaciones en `/publicaciones/`. Cada publicación puede
-dirigirse a uno o varios roles mediante la tabla N:M
+Convivencia y Administración gestionan publicaciones en `/publicaciones/`.
+Cada publicación puede dirigirse a uno o varios roles mediante la tabla N:M
 `publicacion_audiencias`. Al crear o actualizar una publicación, las audiencias
 se indican con `audiencias_ids`. Los usuarios solo ven publicaciones publicadas
 dirigidas a su rol o sin audiencia específica.

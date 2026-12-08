@@ -10,7 +10,6 @@ class AudienciaOut(BaseModel):
 
 
 class CrearPublicacionIn(BaseModel):
-    autor_id: UUID
     titulo: str = Field(min_length=1, max_length=200)
     contenido: str | None = None
     imagen_url: str | None = Field(default=None, max_length=500)

@@ -16,8 +16,13 @@ from app.services.publicacion import (
     obtenerPublicacionPorId,
     publicarPublicacion,
 )
-from app.services.permisos import get_current_user_context, require_convivencia
+from app.services.permisos import (
+    get_current_user_context,
+    require_admin_or_convivencia,
+)
 
+
+CATEGORIAS_GESTION = {"administrador", "convivencia"}
 
 router = APIRouter(
     prefix="/publicaciones",
@@ -35,7 +40,7 @@ def listar(
     conn=Depends(get_conn),
     usuario=Depends(get_current_user_context),
 ):
-    if usuario["categoria"] == "convivencia":
+    if usuario["categoria"] in CATEGORIAS_GESTION:
         publicado_filtro = publicado
         rol_audiencia_filtro = rol_audiencia_id
     else:
@@ -44,7 +49,7 @@ def listar(
     return listarPublicaciones(
         conn,
         publicado=publicado_filtro,
-        autor_id=autor_id if usuario["categoria"] == "convivencia" else None,
+        autor_id=autor_id if usuario["categoria"] in CATEGORIAS_GESTION else None,
         categoria=categoria,
         rol_audiencia_id=rol_audiencia_filtro,
     )
@@ -63,7 +68,7 @@ def obtener(
     visible_por_rol = not audiencias or any(
         audiencia["id"] == usuario["rol_id"] for audiencia in audiencias
     )
-    if usuario["categoria"] != "convivencia" and (
+    if usuario["categoria"] not in CATEGORIAS_GESTION and (
         not data["publicado"] or not visible_por_rol
     ):
         raise HTTPException(status_code=404, detail="Publicacion no encontrada")
@@ -73,7 +78,7 @@ def obtener(
 @router.post(
     "/crear",
     response_model=ObtenerPublicacionOut,
-    dependencies=[Depends(require_convivencia)],
+    dependencies=[Depends(require_admin_or_convivencia)],
 )
 def crear(
     body: CrearPublicacionIn,
@@ -94,7 +99,7 @@ def crear(
 @router.patch(
     "/actualizar/{id}",
     response_model=ObtenerPublicacionOut,
-    dependencies=[Depends(require_convivencia)],
+    dependencies=[Depends(require_admin_or_convivencia)],
 )
 def actualizar(id: UUID, body: ActualizarPublicacionIn, conn=Depends(get_conn)):
     data = actualizarPublicacion(id, body.model_dump(exclude_none=True), conn)
@@ -106,7 +111,7 @@ def actualizar(id: UUID, body: ActualizarPublicacionIn, conn=Depends(get_conn)):
 @router.patch(
     "/{id}/publicar",
     response_model=ObtenerPublicacionOut,
-    dependencies=[Depends(require_convivencia)],
+    dependencies=[Depends(require_admin_or_convivencia)],
 )
 def publicar(id: UUID, publicado: bool = Query(True), conn=Depends(get_conn)):
     data = publicarPublicacion(id, publicado, conn)
@@ -118,7 +123,7 @@ def publicar(id: UUID, publicado: bool = Query(True), conn=Depends(get_conn)):
 @router.delete(
     "/eliminar/{id}",
     response_model=str,
-    dependencies=[Depends(require_convivencia)],
+    dependencies=[Depends(require_admin_or_convivencia)],
 )
 def eliminar(id: UUID, conn=Depends(get_conn)):
     if not eliminarPublicacion(id, conn):
