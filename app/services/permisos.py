@@ -95,6 +95,22 @@ def clasificarUsuario(usuario: dict[str, Any]) -> str:
     return "desconocido"
 
 
+def obtenerCategoriaDeUsuario(cur, usuario_id: UUID) -> str | None:
+    """Categoría vigente de un usuario, usando un cursor ya abierto."""
+    cur.execute(
+        """
+        SELECT u.id, r.nombre AS rol, d.nombre AS departamento
+        FROM usuarios u
+        JOIN roles r ON r.id = u.rol_id
+        LEFT JOIN departamentos d ON d.id = u.departamento_id
+        WHERE u.id = %s
+        """,
+        (usuario_id,),
+    )
+    fila = cur.fetchone()
+    return clasificarUsuario(fila) if fila else None
+
+
 def get_current_user_context(
     usuario: dict = Depends(get_current_user),
     conn=Depends(get_conn),

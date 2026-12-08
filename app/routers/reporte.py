@@ -41,7 +41,7 @@ def listar(
     conn=Depends(get_conn),
     usuario=Depends(get_current_user_context),
 ):
-    if usuario["categoria"] == "convivencia":
+    if usuario["categoria"] == "convivencia" or usuario["categoria"] == "administrador":
         emisor_id = None
     elif usuario["categoria"] in {"apoderado", "estudiante"}:
         emisor_id = usuario["id"]
@@ -62,7 +62,7 @@ def por_gravedad(
     usuario=Depends(get_current_user_context),
 ):
     """Reportes agrupados de mayor a menor gravedad (crítica, alta, media, baja)."""
-    if usuario["categoria"] == "convivencia":
+    if usuario["categoria"] == "convivencia" or usuario["categoria"] == "administrador":
         emisor_id = None
     elif usuario["categoria"] in {"apoderado", "estudiante"}:
         emisor_id = usuario["id"]
@@ -83,7 +83,7 @@ def obtener(
     requiere_propietario_o_personal(
         usuario,
         data["emisor"],
-        personal=("convivencia",),
+        personal=("convivencia","administrador"),
     )
     return data
 
@@ -94,7 +94,7 @@ def crear(
     conn=Depends(get_conn),
     usuario=Depends(get_current_user_context),
 ):
-    if usuario["categoria"] not in {"convivencia", "apoderado", "estudiante"}:
+    if usuario["categoria"] not in {"convivencia", "administrador", "apoderado", "estudiante"}:
         raise HTTPException(status_code=403, detail="No tienes permisos para crear reportes")
     datos = reporte.model_dump()
     datos["emisor"] = usuario["id"]

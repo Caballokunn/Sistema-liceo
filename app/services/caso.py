@@ -35,7 +35,7 @@ COLUMNAS_CASO = """
 """
 
 
-def _formatearFolio(caso_id: int, fecha_creacion) -> str:
+def formatearFolio(caso_id: int, fecha_creacion) -> str:
     anio = fecha_creacion.year if fecha_creacion else 2026
     return f"CASO-{anio}-{caso_id:04d}"
 
@@ -161,7 +161,7 @@ def listarCasos(
         filas = cur.fetchall()
 
     for fila in filas:
-        fila["folio"] = _formatearFolio(fila["id"], fila["fecha_creacion"])
+        fila["folio"] = formatearFolio(fila["id"], fila["fecha_creacion"])
     return filas
 
 
@@ -180,7 +180,7 @@ def obtenerCasoPorId(caso_id: int, conn: Connection) -> dict | None:
         caso = cur.fetchone()
 
     if caso:
-        caso["folio"] = _formatearFolio(caso["id"], caso["fecha_creacion"])
+        caso["folio"] = formatearFolio(caso["id"], caso["fecha_creacion"])
     return caso
 
 

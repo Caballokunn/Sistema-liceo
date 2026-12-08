@@ -122,7 +122,7 @@ logs; sin token, la consulta es anónima. `/consultas/health` permanece pública
 Las rutas de gestión requieren autenticación. Los permisos se determinan con el
 rol y departamento vigentes en la base de datos:
 
-- **Administración:** gestiona usuarios, roles y departamentos.
+- **Administración:** gestiona usuarios, roles, departamentos y cursos.
 - **Convivencia Escolar:** gestiona casos, reportes, solicitudes, citas,
   publicaciones y notificaciones. La agenda solo permite consultar la agenda
   del usuario autenticado.
@@ -131,8 +131,9 @@ rol y departamento vigentes en la base de datos:
   solicitudes o reportes.
 - **Personal derivado:** consulta casos asignados a su departamento, con
   información confidencial ocultada, y puede actualizar su estado.
-- **Docentes:** no tienen acceso a expedientes de estudiantes; falta modelar la
-  relación docente-jefatura-curso para habilitar ese alcance.
+- **Profesor jefe:** consulta el estado de avance de los casos de los
+  estudiantes de los cursos que tiene a cargo, sin acceder a información
+  confidencial.
 
 Administración no obtiene acceso general a los expedientes de convivencia.
 
@@ -181,6 +182,56 @@ debe quedar. Además, se puede agregar o quitar un participante individualmente:
 
 - `POST /casos/{id}/participantes`
 - `DELETE /casos/{id}/participantes/{usuario_id}`
+
+## Cursos y jefatura
+
+Cada curso puede tener un `profesor_jefe_id`. Al crear o actualizar un curso,
+el sistema valida que el usuario tenga un rol docente; si no lo es, responde
+`400`. Administración gestiona los cursos:
+
+- `GET /cursos`
+- `GET /cursos/{id}`
+- `POST /cursos/crear` (`categoria`, `nivel`, `profesor_jefe_id` opcional)
+- `PATCH /cursos/actualizar/{id}` (enviar `profesor_jefe_id: null` deja el curso
+  sin profesor jefe)
+
+Administración también administra los estudiantes de cada curso mediante
+`estudiante_detalles`:
+
+- `GET /cursos/{curso_id}/estudiantes`
+- `POST /cursos/{curso_id}/estudiantes` con `estudiante_id`, `apoderado_id` y
+  `vinculo_apoderado`. Si el estudiante no tiene fila en
+  `estudiante_detalles`, `apoderado_id` es obligatorio y se crea la ficha; si
+  ya existe, se mueve al curso y se conservan o actualizan solo los datos
+  enviados.
+- `DELETE /cursos/{curso_id}/estudiantes/{estudiante_id}` elimina la relación
+  académica del estudiante con ese curso.
+
+El sistema verifica que `estudiante_id` tenga rol estudiante y que
+`apoderado_id` tenga rol apoderado. Un estudiante solo puede pertenecer a un
+curso, por lo que agregarlo a otro lo mueve.
+
+La relación con el apoderado y el vínculo también se pueden editar directamente:
+
+- `GET /estudiantes`
+- `GET /estudiantes/{estudiante_id}`
+- `PATCH /estudiantes/actualizar/{estudiante_id}` con `apoderado_id` y/o
+  `vinculo_apoderado` (enviar `vinculo_apoderado: null` para dejarlo vacío)
+
+El profesor jefe consulta primero sus estudiantes y luego la trazabilidad de
+uno de ellos:
+
+- `GET /jefatura/estudiantes`
+- `GET /jefatura/estudiantes/{estudiante_id}/casos`
+
+`estudiante_id` es el `id` de `estudiante_detalles` (el mismo `id` del usuario
+estudiante). El segundo endpoint solo responde si el estudiante pertenece a un
+curso donde el usuario autenticado es profesor jefe; en caso contrario devuelve
+`404` para no revelar estudiantes ajenos. La respuesta incluye únicamente el
+resumen del caso (`titulo`), tipo, prioridad, unidad responsable
+(`departamento_nombre`), estado y fecha de creación. No incluye descripción,
+participantes, RUT, adjuntos, fichas clínicas, notas psicosociales ni detalles
+médicos.
 
 ## Reportes generados por el chat
 

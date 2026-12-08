@@ -7,7 +7,10 @@ from app.routers import (
     caso,
     cita,
     consulta,
+    curso,
     departamento,
+    estudiante,
+    jefatura,
     notificacion,
     publicacion,
     reporte,
@@ -28,6 +31,9 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(usuario.router)
 app.include_router(rol.router)
+app.include_router(curso.router)
+app.include_router(estudiante.router)
+app.include_router(jefatura.router)
 app.include_router(departamento.router)
 app.include_router(notificacion.router)
 app.include_router(publicacion.router)

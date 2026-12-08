@@ -54,6 +54,7 @@ class LoginIn(BaseModel):
 
 
 class TokenOut(BaseModel):
+    id_user: UUID
     access_token: str
     token_type: str = "bearer"
 

@@ -34,6 +34,7 @@ def login(body: LoginIn, conn=Depends(get_conn)):
             headers={"WWW-Authenticate": "Bearer"},
         )
     return TokenOut(
+        id_user=usuario["id"],
         access_token=crear_access_token(str(usuario["id"]), usuario["rol"]),
     )
 
